@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" font-family="DejaVu Sans, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Degrees of freedom: joints plus base motion</title>
+  <desc id="d">A six-joint arm bolted to a table has 6 degrees of freedom. A drone has no joints and a floating base, which adds 6, so it has 6. A legged robot with 14 joints and a floating base has 20.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a7a00"/></marker>
+    <g id="ring"><circle r="7" fill="#ffffff" stroke="#4a7a00" stroke-width="2.5"/><circle r="2.2" fill="#4a7a00"/></g>
+  </defs>
+  <rect x="0" y="0" width="900" height="400" rx="12" fill="#ffffff"/>
+  <text x="30" y="34" font-size="17" font-weight="bold" fill="#1a1a1a">DOF = one per revolute or prismatic joint, plus 6 if the base floats</text>
+  <line x1="300" y1="56" x2="300" y2="372" stroke="#cccccc" stroke-width="1.5"/>
+  <line x1="600" y1="56" x2="600" y2="372" stroke="#cccccc" stroke-width="1.5"/>
+  <g font-size="15" font-weight="bold" text-anchor="middle" fill="#1a1a1a">
+    <text x="150" y="76">Fixed base: arm on a table</text>
+    <text x="450" y="76">Floating base: drone</text>
+    <text x="750" y="76">Floating base: legged robot</text>
+  </g>
+
+  <!-- Arm on table -->
+  <g stroke="#555" stroke-width="1.5" fill="#f3f3f3" stroke-linecap="round">
+    <rect x="40" y="224" width="220" height="14" rx="3"/>
+    <rect x="110" y="206" width="60" height="18" rx="3"/>
+  </g>
+  <g stroke="#555" fill="none" stroke-linecap="round"><line x1="140" y1="206" x2="140" y2="166" stroke-width="17"/><line x1="140" y1="166" x2="190" y2="124" stroke-width="17"/><line x1="190" y1="124" x2="238" y2="150" stroke-width="17"/></g>
+  <g stroke="#f3f3f3" fill="none" stroke-linecap="round"><line x1="140" y1="206" x2="140" y2="166" stroke-width="14"/><line x1="140" y1="166" x2="190" y2="124" stroke-width="14"/><line x1="190" y1="124" x2="238" y2="150" stroke-width="14"/></g>
+  <use href="#ring" x="140" y="206"/><use href="#ring" x="140" y="166"/><use href="#ring" x="190" y="124"/><use href="#ring" x="238" y="150"/>
+  <text x="150" y="262" font-size="12.5" text-anchor="middle" fill="#555">bolted to the table, no free body motion</text>
+  <text x="150" y="282" font-size="12.5" text-anchor="middle" fill="#555">(four of the six joints drawn)</text>
+
+  <!-- Drone -->
+  <g stroke="#555" stroke-width="1.5" fill="#f3f3f3" stroke-linejoin="round">
+    <rect x="420" y="150" width="60" height="22" rx="6"/>
+    <line x1="420" y1="156" x2="385" y2="140"/><line x1="480" y1="156" x2="515" y2="140"/>
+    <rect x="368" y="132" width="34" height="6" rx="3"/><rect x="498" y="132" width="34" height="6" rx="3"/>
+  </g>
+  <g stroke="#4a7a00" stroke-width="2.5" fill="none">
+    <line x1="450" y1="150" x2="450" y2="100" marker-end="url(#a)"/>
+    <line x1="480" y1="161" x2="540" y2="161" marker-end="url(#a)"/>
+    <line x1="430" y1="172" x2="400" y2="206" marker-end="url(#a)"/>
+    <path d="M 478 196 q 24 -4 38 -26" marker-end="url(#a)"/>
+    <path d="M 396 188 q -12 -16 4 -34" marker-end="url(#a)"/>
+    <path d="M 424 112 q 6 -22 -16 -30" marker-end="url(#a)"/>
+  </g>
+  <g font-size="12.5" font-weight="bold" fill="#4a7a00" text-anchor="middle">
+    <text x="462" y="104">z</text><text x="550" y="166">x</text><text x="392" y="218">y</text>
+  </g>
+  <text x="450" y="262" font-size="12.5" text-anchor="middle" fill="#555">3 for position (x, y, z)</text>
+  <text x="450" y="282" font-size="12.5" text-anchor="middle" fill="#555">3 for orientation (a turn about each axis)</text>
+
+  <!-- Legged robot -->
+  <g stroke="#555" stroke-width="1.5" fill="#f3f3f3" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="715" y="132" width="70" height="46" rx="10"/>
+    <circle cx="750" cy="112" r="14"/>
+    <line x1="740" y1="178" x2="728" y2="208"/><line x1="728" y1="208" x2="740" y2="238"/>
+    <line x1="760" y1="178" x2="772" y2="208"/><line x1="772" y1="208" x2="760" y2="238"/>
+    <rect x="722" y="238" width="26" height="8" rx="3"/><rect x="752" y="238" width="26" height="8" rx="3"/>
+  </g>
+  <use href="#ring" x="740" y="178"/><use href="#ring" x="728" y="208"/><use href="#ring" x="740" y="238"/>
+  <use href="#ring" x="760" y="178"/><use href="#ring" x="772" y="208"/><use href="#ring" x="760" y="238"/>
+  <text x="750" y="262" font-size="12.5" text-anchor="middle" fill="#555">many joints, and the body moves freely</text>
+  <text x="750" y="282" font-size="12.5" text-anchor="middle" fill="#555">(a few joints drawn)</text>
+
+  <!-- Equations -->
+  <g font-size="15" text-anchor="middle" fill="#1a1a1a">
+    <rect x="50" y="306" width="200" height="52" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+    <text x="150" y="338">6 joints + 0 = <tspan font-weight="bold">6 DOF</tspan></text>
+    <rect x="350" y="306" width="200" height="52" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+    <text x="450" y="338">0 joints + 6 = <tspan font-weight="bold">6 DOF</tspan></text>
+    <rect x="650" y="306" width="200" height="52" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+    <text x="750" y="338">14 joints + 6 = <tspan font-weight="bold">20 DOF</tspan></text>
+  </g>
+  <g font-size="12" fill="#555" text-anchor="middle">
+    <text x="150" y="376">base adds 0</text><text x="450" y="376">base adds 6</text><text x="750" y="376">base adds 6</text>
+  </g>
+</svg>

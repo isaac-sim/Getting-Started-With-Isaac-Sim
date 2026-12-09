@@ -1,0 +1,206 @@
+/*
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+/* Annotated code walkthrough (docs/_ext/code_walk.py).
+   Two columns: numbered notes left, matching code right. Rows share a grid row,
+   so a note and its code chunk always line up. Colors come from the theme's
+   --pst-* variables, so light and dark modes follow the theme toggle. */
+
+.code-walk {
+    --cw-green: #76b900;
+    --cw-border: var(--pst-color-border, #d1d5da);
+    --cw-head-bg: var(--pst-color-surface, #f7f7f7);
+    --cw-code-bg: var(--pst-color-surface, #f7f7f7);
+    --cw-hl-bg: rgba(118, 185, 0, 0.16);
+    --cw-hl-bg-code: rgba(118, 185, 0, 0.14);
+    --cw-badge-fg: var(--pst-color-text-muted, #666);
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    margin: 1.5rem 0;
+    border: 1px solid var(--cw-border);
+    border-radius: 0.5rem;
+    overflow: hidden;
+    background: var(--pst-color-background, #fff);
+    font-size: 0.95rem;
+}
+
+html[data-theme="dark"] .code-walk {
+    --cw-hl-bg: rgba(118, 185, 0, 0.18);
+    --cw-hl-bg-code: rgba(118, 185, 0, 0.16);
+    --cw-border: #3a3a3a;
+}
+
+/* Rows only group a note and a code cell; the cells are the grid items. */
+.code-walk .code-walk-row { display: contents; }
+
+.code-walk .code-walk-header {
+    grid-column: 2;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    padding: 0.4rem 1rem;
+    background: var(--cw-head-bg);
+    border-left: 1px solid var(--cw-border);
+    border-bottom: 1px solid var(--cw-border);
+    font-size: 0.8rem;
+    color: var(--pst-color-text-muted, #666);
+}
+.code-walk .code-walk-header::before {
+    /* Empty cell over the notes pane keeps the header aligned with the code. */
+    content: none;
+}
+.code-walk .code-walk-label { font-family: var(--pst-font-family-monospace); overflow-wrap: anywhere; }
+.code-walk .code-walk-header a.code-walk-link,
+.code-walk .code-walk-header a.code-walk-link:visited {
+    color: var(--pst-color-text-base, #1a1a1a);
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--cw-green);
+}
+
+.code-walk .code-walk-note,
+.code-walk .code-walk-code {
+    position: relative;
+    min-width: 0;
+    border-bottom: 1px solid var(--cw-border);
+}
+.code-walk .code-walk-last > .code-walk-note,
+.code-walk .code-walk-last > .code-walk-code { border-bottom: 0; }
+
+.code-walk .code-walk-note {
+    padding: 0.85rem 1rem 0.85rem 1rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    line-height: 1.5;
+}
+.code-walk .code-walk-note > p { margin: 0 0 0.4rem; }
+.code-walk .code-walk-note > :last-child { margin-bottom: 0; }
+.code-walk .code-walk-note code,
+.code-walk .code-walk-note .literal {
+    font-size: 0.85em;
+    padding: 0.05em 0.3em;
+}
+
+.code-walk .code-walk-code {
+    border-left: 1px solid var(--cw-border);
+    background: var(--cw-code-bg);
+    padding: 0.8rem 0.5rem 0.8rem 1rem;
+    display: flex;
+    align-items: flex-start;
+}
+.code-walk .code-walk-code > div[class*="highlight"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: transparent !important;
+    margin: 0;
+    border: 0;
+    box-shadow: none;
+}
+.code-walk .code-walk-code .highlight,
+.code-walk .code-walk-code pre {
+    background: transparent !important;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    overflow-x: auto;
+    white-space: pre;
+    overflow-wrap: normal;
+    font-size: 0.78rem;
+    line-height: 1.5;
+}
+.code-walk .code-walk-code .copybtn,
+.code-walk .code-walk-code button.copybtn { display: none; }
+
+/* Number badge, same in both panes. */
+.code-walk .code-walk-badge {
+    position: absolute;
+    left: 0.9rem;
+    top: 0.9rem;
+    box-sizing: border-box;
+    width: 1.5rem;
+    height: 1.5rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 1px solid var(--cw-border);
+    background: var(--pst-color-background, #fff);
+    color: var(--cw-badge-fg);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+}
+.code-walk .code-walk-code > .code-walk-badge { top: 0.8rem; }
+
+/* Highlighted row: green tint and a green bar on the left of the note.
+   The row under the cursor (or holding keyboard focus) is highlighted; hovering
+   either cell lights both. code-walk.js also keeps one row active (.is-active)
+   after the cursor leaves, after a click, and while scrolling. Without JS, the
+   legacy :highlight: step option (.code-walk-hl) shows only while the cursor
+   is not over the walk. The bar is an inset
+   box-shadow, so nothing changes size. */
+.code-walk .code-walk-note,
+.code-walk .code-walk-code {
+    transition: background-color 0.12s ease-out, box-shadow 0.12s ease-out;
+}
+.code-walk .code-walk-row:hover > .code-walk-note,
+.code-walk .code-walk-row:focus-within > .code-walk-note,
+.code-walk .code-walk-row.is-active > .code-walk-note,
+.code-walk:not(.cw-js):not(:hover):not(:focus-within) .code-walk-hl > .code-walk-note {
+    background: var(--cw-hl-bg);
+    box-shadow: inset 4px 0 0 var(--cw-green);
+}
+.code-walk .code-walk-row:hover > .code-walk-code,
+.code-walk .code-walk-row:focus-within > .code-walk-code,
+.code-walk .code-walk-row.is-active > .code-walk-code,
+.code-walk:not(.cw-js):not(:hover):not(:focus-within) .code-walk-hl > .code-walk-code {
+    background: var(--cw-hl-bg-code);
+}
+.code-walk .code-walk-row:hover .code-walk-badge,
+.code-walk .code-walk-row:focus-within .code-walk-badge,
+.code-walk .code-walk-row.is-active .code-walk-badge,
+.code-walk:not(.cw-js):not(:hover):not(:focus-within) .code-walk-hl .code-walk-badge {
+    background: var(--cw-green);
+    border-color: var(--cw-green);
+    color: #111;
+}
+
+.code-walk .code-walk-note:focus-visible {
+    outline: 2px solid var(--cw-green);
+    outline-offset: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+    .code-walk .code-walk-note,
+    .code-walk .code-walk-code { transition: none; }
+}
+
+/* Narrow screens: one column, each note directly above its code. */
+@media (max-width: 900px) {
+    .code-walk { grid-template-columns: minmax(0, 1fr); }
+    .code-walk .code-walk-header { grid-column: 1; border-left: 0; }
+    .code-walk .code-walk-note { padding-bottom: 0.6rem; border-bottom: 0; }
+    .code-walk .code-walk-code { border-left: 0; padding-top: 0.6rem; }
+    .code-walk .code-walk-code > .code-walk-badge { display: none; }
+    .code-walk .code-walk-code { padding-left: 1rem; }
+    .code-walk .code-walk-row:hover > .code-walk-code,
+    .code-walk .code-walk-row:focus-within > .code-walk-code,
+    .code-walk .code-walk-row.is-active > .code-walk-code,
+    .code-walk:not(.cw-js):not(:hover):not(:focus-within) .code-walk-hl > .code-walk-code { box-shadow: inset 4px 0 0 var(--cw-green); }
+}

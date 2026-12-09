@@ -1,0 +1,372 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a simulator advances a world through time</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+  const focus = new URLSearchParams(location.search).get('focus');
+  if (focus === 'physical' || focus === 'execution') document.documentElement.dataset.focus = focus;
+})();
+</script>
+<style>
+/* Same tokens and bridge contract as simulator-components.html. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { position: relative; max-width: 1380px; margin: auto; padding: 4px; }
+.diagram { min-width: 0; overflow-x: auto; padding: 0; }
+.diagram svg { display: block; width: 100%; min-width: 640px; height: auto; }
+.hotspot { cursor: pointer; outline: none; text-decoration: none; }
+.hotspot .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot.is-active .hit-area { fill: var(--diagram-accent); fill-opacity: .12; stroke: var(--diagram-accent-text); }
+.hotspot:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.diagram-label { fill: var(--diagram-text); font: 600 23px var(--diagram-font); }
+.diagram-small { fill: var(--diagram-muted); font: 18px var(--diagram-font); }
+.diagram-key { fill: var(--diagram-accent-text); font: 600 18px var(--diagram-font); }
+.art { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ink { fill: none; stroke: var(--diagram-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.tick { stroke: var(--diagram-line); stroke-width: 2; }
+.tick-key { stroke: var(--diagram-accent-text); stroke-width: 5; }
+.signal { fill: var(--diagram-accent-text); stroke: none; }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow); }
+.dashed { stroke-dasharray: 7 5; }
+.region { fill: none; stroke: var(--diagram-line); stroke-width: 2; stroke-dasharray: 8 6; }
+.view { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; stroke-dasharray: 6 5; }
+.purple { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; stroke-width: 2; }
+.orange { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; stroke-width: 2; }
+.tag { display: none; font-weight: 400; }
+/* One file, three views (?focus=physical, ?focus=execution, or none for the recap).
+   The half in focus keeps a thick solid frame. The other half collapses to a thin
+   dotted bar that links to its section, so the cue is more than color.
+   Only the recap shows both halves expanded. */
+html[data-focus="physical"] .half[data-half="physical"] .tag-hi,
+html[data-focus="execution"] .half[data-half="execution"] .tag-hi,
+html[data-focus="physical"] .half[data-half="execution"] .tag-ctx,
+html[data-focus="execution"] .half[data-half="physical"] .tag-ctx { display: inline; }
+.region { fill: none; stroke: var(--diagram-line); stroke-width: 2; stroke-dasharray: 8 6; }
+html[data-focus="physical"] .half[data-half="physical"] .region,
+html[data-focus="execution"] .half[data-half="execution"] .region { stroke: var(--diagram-accent-text); stroke-width: 4; stroke-dasharray: none; }
+.bar { fill: none; stroke: var(--diagram-line); stroke-width: 1; stroke-dasharray: 2 5; }
+.bar-text { fill: var(--diagram-muted); font: 600 18px var(--diagram-font); }
+.bar-link { cursor: pointer; outline: none; text-decoration: none; }
+.bar-link .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.bar-link:hover .hit-area { stroke: var(--diagram-line); stroke-dasharray: 3 3; }
+.bar-link:hover .bar-go, .bar-link:focus-visible .bar-go { fill: var(--diagram-text); }
+.bar-link:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.bar-link:focus-visible .bar-go { text-decoration: underline; }
+/* Geometry per view. The run group is drawn with its top at y = 0 and moved into place. */
+.run { transform: translateY(164px); }
+html[data-focus="execution"] .run { transform: translateY(56px); }
+.only-physical, .only-execution, .only-recap { display: none; }
+html:not([data-focus]) .only-recap, html[data-focus="physical"] .only-physical, html[data-focus="execution"] .only-execution { display: inline; }
+html[data-focus="execution"] .half-full[data-half="physical"], html[data-focus="physical"] .half-full[data-half="execution"],
+html:not([data-focus="execution"]) .half-bar[data-half="physical"], html:not([data-focus="physical"]) .half-bar[data-half="execution"] { display: none; }
+.hotspot:hover .hit-area { stroke: var(--diagram-line); stroke-dasharray: 3 3; }
+.hotspot.is-active:hover .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: none; }
+/* Cards are popovers placed under the selected part. Without JavaScript they
+   stay in the page as a plain list. */
+.explanations { position: static; padding: 8px 4px 0; min-width: 0; }
+.definition { max-width: 900px; }
+.definition h2 { font-size: 18px; line-height: 1.25; margin: 0 0 4px; padding-right: 40px; }
+.definition p { font-size: 15px; line-height: 1.5; margin: 0 0 8px; }
+.definition .eyebrow { color: var(--diagram-muted); font-size: 13px; margin-bottom: 6px; }
+.definition a { color: var(--diagram-accent-text); }
+.is-enhanced .definition { position: absolute; z-index: 5; width: min(440px, calc(100% - 16px)); margin: 0; padding: 12px 14px 4px; background: var(--diagram-bg); border: 2px solid var(--diagram-accent-text); border-radius: 10px; box-shadow: 0 6px 18px rgb(0 0 0 / .22); }
+.is-enhanced .definition[hidden] { display: none; }
+.is-enhanced .definition:focus-visible { outline: 3px solid var(--diagram-accent); outline-offset: 2px; }
+#clear-selection { position: absolute; right: 8px; top: 8px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit; font-size: 15px; line-height: 1.2; }
+#clear-selection:focus-visible { outline: 3px solid var(--diagram-accent); outline-offset: 1px; }
+#selection-status { margin: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media print { #clear-selection { display: none; } .definition { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="diagram"><svg id="diagram-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 562" role="group" aria-labelledby="diagram-title diagram-desc"><title id="diagram-title">How a simulator advances a world through time</title><desc id="diagram-desc">Top: the physical setup, made of bodies, mass properties, contact, and actuators. Its parameters feed every physics step. Bottom: the run. It starts with initialization, then repeats a loop. Each physics step takes the current state, applies forces and commands, finds and resolves contact, and integrates over the time step to give the next state. Rendering reads the state and produces images. Below the loop, three lanes show physics, the controller, and rendering updating on separate schedules along simulated time. In a focused view, the half that is not in focus shrinks to one bar that links to its section. Select a labeled part to read which section of the page covers it.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs>
+
+<!-- The physical-setup half: expanded, or one thin bar when the run is in focus. -->
+<g class="half half-full" data-half="physical">
+<rect class="region" x="4" y="4" width="892" height="140" rx="14"/>
+<text x="20" y="30" class="diagram-key">Physical Behavior: the setup<tspan class="tag tag-hi"> (highlighted)</tspan></text>
+<rect class="art" x="16" y="42" width="205" height="92" rx="10"/>
+<text x="118.5" y="75" class="diagram-label" text-anchor="middle">Bodies</text>
+<text x="118.5" y="100" class="diagram-small" text-anchor="middle">dynamic, static,</text>
+<text x="118.5" y="121" class="diagram-small" text-anchor="middle">or kinematic</text>
+<rect class="purple" x="237" y="42" width="205" height="92" rx="10"/>
+<text x="339.5" y="75" class="diagram-label" text-anchor="middle">Mass</text>
+<text x="339.5" y="100" class="diagram-small" text-anchor="middle">mass, inertia,</text>
+<text x="339.5" y="121" class="diagram-small" text-anchor="middle">center of mass</text>
+<rect class="art" x="458" y="42" width="205" height="92" rx="10"/>
+<text x="560.5" y="75" class="diagram-label" text-anchor="middle">Contact</text>
+<text x="560.5" y="100" class="diagram-small" text-anchor="middle">collision shapes,</text>
+<text x="560.5" y="121" class="diagram-small" text-anchor="middle">friction</text>
+<rect class="orange" x="679" y="42" width="205" height="92" rx="10"/>
+<text x="781.5" y="75" class="diagram-label" text-anchor="middle">Actuators</text>
+<text x="781.5" y="100" class="diagram-small" text-anchor="middle">command to force,</text>
+<text x="781.5" y="121" class="diagram-small" text-anchor="middle">within limits</text>
+<a class="hotspot" data-half="physical" data-term="objects" href="#definition-objects" tabindex="0" role="button" aria-label="Bodies: objects and forces" aria-controls="definition-objects" aria-expanded="false"><rect class="hit-area" x="12" y="38" width="213" height="100" rx="12"/></a>
+<a class="hotspot" data-half="physical" data-term="mass" href="#definition-mass" tabindex="0" role="button" aria-label="Mass: mass and inertia" aria-controls="definition-mass" aria-expanded="false"><rect class="hit-area" x="233" y="38" width="213" height="100" rx="12"/></a>
+<a class="hotspot" data-half="physical" data-term="contact" href="#definition-contact" tabindex="0" role="button" aria-label="Contact: collisions and contact" aria-controls="definition-contact" aria-expanded="false"><rect class="hit-area" x="454" y="38" width="213" height="100" rx="12"/></a>
+<a class="hotspot" data-half="physical" data-term="actuators" href="#definition-actuators" tabindex="0" role="button" aria-label="Actuators" aria-controls="definition-actuators" aria-expanded="false"><rect class="hit-area" x="675" y="38" width="213" height="100" rx="12"/></a>
+</g>
+<g class="half half-bar" data-half="physical">
+<rect class="bar" x="4" y="4" width="892" height="36" rx="10"/>
+<text x="20" y="28" class="bar-text">Physical Behavior: the setup<tspan class="tag tag-ctx"> (context)</tspan></text>
+<a class="bar-link" href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#physical-behavior" target="_top" aria-label="Physical Behavior: the setup. Context in this view. Go to the section"><text x="880" y="28" class="bar-text bar-go" text-anchor="end">Go to section →</text><rect class="hit-area" x="2" y="2" width="896" height="40" rx="12"/></a>
+</g>
+
+<!-- Robot parameters feed the run. One arrow per view. -->
+<g class="feed">
+<path class="flow only-execution" d="M482 40V100"/>
+<path class="flow only-physical" d="M482 144V176"/>
+<path class="flow only-recap" d="M482 144V208"/>
+<text x="494" y="166" class="diagram-small only-physical">robot parameters, fixed during a run</text>
+</g>
+
+<!-- The run half: expanded, or one thin bar when the physical setup is in focus. -->
+<g class="half half-bar" data-half="execution">
+<rect class="bar" x="4" y="178" width="892" height="36" rx="10"/>
+<text x="20" y="202" class="bar-text">Executing the Simulation: the run<tspan class="tag tag-ctx"> (context)</tspan></text>
+<a class="bar-link" href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#executing-the-simulation" target="_top" aria-label="Executing the Simulation: the run. Context in this view. Go to the section"><text x="880" y="202" class="bar-text bar-go" text-anchor="end">Go to section →</text><rect class="hit-area" x="2" y="176" width="896" height="40" rx="12"/></a>
+</g>
+<g class="half half-full run" data-half="execution">
+<rect class="region" x="4" y="0" width="892" height="394" rx="14"/>
+<text x="20" y="28" class="diagram-key">Executing the Simulation: the run<tspan class="tag tag-hi"> (highlighted)</tspan></text>
+<text x="494" y="28" class="diagram-small only-execution only-recap">robot parameters, fixed during a run</text>
+
+<rect class="purple" x="24" y="48" width="116" height="110" rx="10"/>
+<text x="82" y="86" class="diagram-label" text-anchor="middle">Start</text>
+<text x="82" y="112" class="diagram-small" text-anchor="middle">initialize,</text>
+<text x="82" y="134" class="diagram-small" text-anchor="middle">pause, reset</text>
+<path class="flow" d="M140 103H164"/>
+
+<rect class="art" x="166" y="48" width="130" height="110" rx="10"/>
+<text x="231" y="92" class="diagram-label" text-anchor="middle">State</text>
+<text x="231" y="118" class="diagram-small" text-anchor="middle">pose, velocity</text>
+<path class="flow" d="M296 103H320"/>
+
+<rect class="view" x="322" y="48" width="320" height="110" rx="10"/>
+<text x="482" y="74" class="diagram-label" text-anchor="middle">Physics step</text>
+<text x="340" y="100" class="diagram-key">1</text><text x="362" y="100" class="diagram-small" style="fill:var(--diagram-text)">apply forces and commands</text>
+<text x="340" y="124" class="diagram-key">2</text><text x="362" y="124" class="diagram-small" style="fill:var(--diagram-text)">find and resolve contact</text>
+<text x="340" y="148" class="diagram-key">3</text><text x="362" y="148" class="diagram-small" style="fill:var(--diagram-text)">integrate over the time step</text>
+<path class="flow" d="M642 103H666"/>
+
+<rect class="art" x="668" y="48" width="208" height="110" rx="10"/>
+<text x="772" y="92" class="diagram-label" text-anchor="middle">Next state</text>
+<text x="772" y="118" class="diagram-small" text-anchor="middle">one time step later</text>
+
+<!-- Repeat: the next state becomes the current state -->
+<path class="flow" d="M700 158V186H231V162"/>
+<text x="476" y="178" class="diagram-small" text-anchor="middle">repeat</text>
+
+<!-- Rendering reads the state, beside the loop -->
+<path class="flow dashed" d="M808 158V176"/>
+<rect class="art" x="740" y="178" width="136" height="46" rx="10"/>
+<text x="808" y="208" class="diagram-label" text-anchor="middle">Rendering</text>
+<path class="flow" d="M740 201H560"/>
+<text x="548" y="207" class="diagram-small" text-anchor="end">images</text>
+
+<!-- Schedule lanes -->
+<text x="24" y="265" class="diagram-label" style="font-size:20px">Physics</text>
+<text x="24" y="301" class="diagram-label" style="font-size:20px">Controller</text>
+<text x="24" y="337" class="diagram-label" style="font-size:20px">Rendering</text>
+<path class="tick" d="M180 258H860M180 294H860M180 330H860" style="stroke-width:1" opacity=".5"/>
+<path class="tick" d="M180 246V270M210 246V270M240 246V270M270 246V270M300 246V270M330 246V270M360 246V270M390 246V270M420 246V270M450 246V270M480 246V270M510 246V270M540 246V270M570 246V270M600 246V270M630 246V270M660 246V270M690 246V270M720 246V270M750 246V270M780 246V270M810 246V270M840 246V270"/>
+<path class="tick-key" d="M180 280V308M300 280V308M420 280V308M540 280V308M660 280V308M780 280V308"/>
+<path class="tick" d="M180 316V344M540 316V344" style="stroke-width:5"/>
+<path class="flow" d="M180 358H860"/>
+<text x="520" y="382" class="diagram-small" text-anchor="middle">simulated time</text>
+<a class="hotspot" data-half="execution" data-term="start" href="#definition-start" tabindex="0" role="button" aria-label="Start: initialization, pause, and reset" aria-controls="definition-start" aria-expanded="false"><rect class="hit-area" x="20" y="44" width="124" height="118" rx="12"/></a>
+<a class="hotspot" data-half="execution" data-term="state" href="#definition-state" tabindex="0" role="button" aria-label="State, next state, and robot parameters: parameters and state" aria-controls="definition-state" aria-expanded="false"><rect class="hit-area" x="162" y="44" width="138" height="118" rx="12"/><rect class="hit-area" x="664" y="44" width="216" height="118" rx="12"/><rect class="hit-area" x="490" y="6" width="390" height="32" rx="8"/></a>
+<a class="hotspot" data-half="execution" data-term="steps" href="#definition-steps" tabindex="0" role="button" aria-label="Physics step: time steps" aria-controls="definition-steps" aria-expanded="false"><rect class="hit-area" x="318" y="44" width="328" height="118" rx="12"/></a>
+<a class="hotspot" data-half="execution" data-term="rendering" href="#definition-rendering" tabindex="0" role="button" aria-label="Rendering: rendering and time" aria-controls="definition-rendering" aria-expanded="false"><rect class="hit-area" x="736" y="174" width="144" height="54" rx="12"/></a>
+<a class="hotspot" data-half="execution" data-term="rates" href="#definition-rates" tabindex="0" role="button" aria-label="Schedule lanes: update rates" aria-controls="definition-rates" aria-expanded="false"><rect class="hit-area" x="12" y="236" width="876" height="152" rx="10"/></a>
+</g>
+</svg></div>
+
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">×</button>
+
+<article class="definition" id="definition-objects" data-definition="objects" aria-labelledby="heading-objects"><h2 id="heading-objects">Objects and Forces</h2><p class="eyebrow">Physical Behavior</p><p>Dynamic bodies move under gravity, actuator forces, and contact. Static bodies stay fixed, and kinematic bodies follow a path we give them.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#objects-and-forces" target="_top">Read Objects and Forces</a></p></article>
+
+<article class="definition" id="definition-mass" data-definition="mass" aria-labelledby="heading-mass"><h2 id="heading-mass">Mass and Inertia</h2><p class="eyebrow">Physical Behavior</p><p>Each dynamic body's mass, center of mass, and rotational inertia set how it accelerates under those forces.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#mass-and-inertia" target="_top">Read Mass and Inertia</a></p></article>
+
+<article class="definition" id="definition-contact" data-definition="contact" aria-labelledby="heading-contact"><h2 id="heading-contact">Collisions and Contact</h2><p class="eyebrow">Physical Behavior</p><p>Each step finds which collision shapes touch. It then works out how they push, slide, or grip.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#collisions-and-contact" target="_top">Read Collisions and Contact</a></p></article>
+
+<article class="definition" id="definition-actuators" data-definition="actuators" aria-labelledby="heading-actuators"><h2 id="heading-actuators">Actuators</h2><p class="eyebrow">Physical Behavior</p><p>An actuator model turns a command into a joint force or torque, within the limits we give it.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#actuators" target="_top">Read Actuators</a></p></article>
+
+<article class="definition" id="definition-start" data-definition="start" aria-labelledby="heading-start"><h2 id="heading-start">Initialization, Pause, and Reset</h2><p class="eyebrow">Executing the Simulation</p><p>Initialization sets the starting state before the first step. Pause holds the current state, and reset restores a starting condition.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#initialization-pause-and-reset" target="_top">Read Initialization, Pause, and Reset</a></p></article>
+
+<article class="definition" id="definition-state" data-definition="state" aria-labelledby="heading-state"><h2 id="heading-state">Parameters and State</h2><p class="eyebrow">Executing the Simulation</p><p>Robot parameters stay fixed during a run. State, such as pose and velocity, is what each step updates.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#parameters-and-state" target="_top">Read Parameters and State</a></p></article>
+
+<article class="definition" id="definition-steps" data-definition="steps" aria-labelledby="heading-steps"><h2 id="heading-steps">Time Steps</h2><p class="eyebrow">Executing the Simulation</p><p>Each step advances simulated time by a fixed interval. Smaller steps can improve accuracy and stability.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#time-steps" target="_top">Read Time Steps</a></p></article>
+
+<article class="definition" id="definition-rendering" data-definition="rendering" aria-labelledby="heading-rendering"><h2 id="heading-rendering">Rendering and Time</h2><p class="eyebrow">Executing the Simulation</p><p>Rendering reads the current state and produces images on its own schedule. Slow rendering makes a run take longer on our computer. The simulated motion stays the same.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#rendering-and-time" target="_top">Read Rendering and Time</a></p></article>
+
+<article class="definition" id="definition-rates" data-definition="rates" aria-labelledby="heading-rates"><h2 id="heading-rates">Update Rates</h2><p class="eyebrow">Executing the Simulation</p><p>Physics, the controller, and rendering run on separate schedules. So a controller may act on an older measurement.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#update-rates" target="_top">Read Update Rates</a></p></article>
+</section>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const svg = document.getElementById('diagram-svg');
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  let selected = '';
+  root.classList.add('is-enhanced');
+  // ?focus=physical or ?focus=execution highlights one half and collapses the other.
+  // The viewBox height matches the view, so the frame has no empty band.
+  const focus = document.documentElement.dataset.focus;
+  svg.setAttribute('viewBox', '0 0 900 ' + ({ physical: 218, execution: 454 }[focus] || 562));
+  definitions.forEach(item => { item.hidden = true; item.tabIndex = -1; });
+
+  function place(card, hotspot) {
+    // Open the card under its part, kept inside the frame's width.
+    const box = root.getBoundingClientRect();
+    const part = hotspot.getBoundingClientRect();
+    const width = card.offsetWidth;
+    const left = Math.max(8, Math.min(part.left - box.left, box.width - width - 8));
+    card.style.left = left + 'px';
+    card.style.top = (part.bottom - box.top + 6) + 'px';
+  }
+  function render() {
+    let opened = null;
+    definitions.forEach(item => {
+      const on = item.dataset.definition === selected;
+      item.hidden = !on;
+      if (on) opened = item;
+    });
+    clear.hidden = !opened;
+    if (opened) opened.append(clear);
+    hotspots.forEach(item => {
+      const matches = item.dataset.term === selected;
+      item.classList.toggle('is-active', matches);
+      item.setAttribute('aria-expanded', String(matches));
+    });
+    if (opened) place(opened, hotspots.find(item => item.dataset.term === selected));
+    reportHeight();
+  }
+  function select(term, fromKeyboard) {
+    selected = term; render();
+    const card = definitions.find(item => item.dataset.definition === term);
+    announcement.textContent = card.querySelector('h2').textContent + ' selected.';
+    if (fromKeyboard) card.focus({ preventScroll: true });
+  }
+  function reset() {
+    const term = selected;
+    selected = ''; render();
+    // Return focus to the part that opened the card.
+    const part = hotspots.find(item => item.dataset.term === term);
+    if (part && (root.contains(document.activeElement) || document.activeElement === document.body)) part.focus({ preventScroll: true });
+  }
+  hotspots.forEach(item => {
+    if (focus && item.dataset.half !== focus) item.setAttribute('aria-description', 'Context in this view');
+    item.addEventListener('click', event => {
+      event.preventDefault();
+      if (selected === item.dataset.term) reset(); else select(item.dataset.term, false);
+    });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term, true); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && selected) reset(); });
+  // A click away from the parts and the card closes it.
+  document.addEventListener('click', event => {
+    if (selected && !event.target.closest('.hotspot, .definition')) { selected = ''; render(); }
+  });
+  window.addEventListener('resize', () => { if (selected) render(); });
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report the real content height, including an open card, so the parent fits the frame.
+  let lastHeight = 0;
+  function reportHeight() {
+    let height = Math.ceil(root.getBoundingClientRect().height);
+    const open = definitions.find(item => !item.hidden);
+    if (open) height = Math.max(height, Math.ceil(open.offsetTop + open.offsetHeight + 8));
+    if (height === lastHeight) return;
+    lastHeight = height;
+    if (window.parent !== window && window.location.origin !== 'null') {
+      window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+    }
+  }
+  if (window.parent !== window && window.location.origin !== 'null') {
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+  render();
+})();
+</script>
+
+</body>
+</html>

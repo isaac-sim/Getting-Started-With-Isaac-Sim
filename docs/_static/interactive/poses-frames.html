@@ -1,0 +1,587 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poses and frames: a camera mounted on a robot arm</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* Poses and frames for "Poses, Frames, and Units". Same theme tokens and iframe
+   contract as simulator-components.html. The frame sizes itself through the
+   Sphinx bridge (interactive-diagram-embed.js): this page reports its content
+   height and never scrolls. No wheel or zoom handlers: the page keeps scrolling. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  --diagram-mono: var(--pst-font-family-monospace, RobotoMono, Menlo, Consolas, monospace);
+  --axis-x: #e0393e;
+  --axis-z: #2f6fe4;
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  --axis-x: #ff5a5f;
+  --axis-z: #5b8fff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { overflow-y: hidden; }
+body { margin: 0; }
+main { position: relative; max-width: 1380px; margin: auto; padding: 4px; }
+svg { display: block; width: 100%; height: auto; }
+.key { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; line-height: 1.4; color: var(--diagram-muted); margin: 4px 0 0; }
+.key b.x { color: var(--axis-x); } .key b.z { color: var(--axis-z); }
+
+/* Scene art. Everything inside #world is drawn in meters with z up. */
+.floor { stroke: var(--diagram-line); stroke-width: 2; }
+.floor-hatch { stroke: var(--diagram-line); stroke-width: 1; }
+.body { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.joint { fill: var(--diagram-bg); stroke: var(--diagram-line); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.camera-body { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.view-cone { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent); stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.axis-x { stroke: var(--axis-x); fill: var(--axis-x); }
+.axis-z { stroke: var(--axis-z); fill: var(--axis-z); }
+.triad line { stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.triad polygon { stroke: none; }
+.triad circle { fill: var(--diagram-text); }
+#overlay, use { pointer-events: none; }
+.frame-label { fill: var(--diagram-text); font: 600 18px var(--diagram-font); paint-order: stroke; stroke: var(--diagram-bg); stroke-width: 5px; stroke-linejoin: round; }
+.frame-label.camera { fill: var(--diagram-accent-text); }
+.leader { stroke: var(--diagram-line); stroke-width: 1.5; fill: none; }
+.leader.camera { stroke: var(--diagram-accent-text); }
+#labels { pointer-events: none; }
+.axis-letter { font: 700 16px var(--diagram-font); stroke: none; }
+/* On a phone the whole scene shrinks, so the labels get bigger and drop the word "frame". */
+@media (max-width: 520px) { .wf { display: none; } .frame-label { font-size: 26px; stroke-width: 6px; } .axis-letter { font-size: 24px; } .scale-label { font-size: 22px; } }
+.scale-label { fill: var(--diagram-muted); font: 15px var(--diagram-font); }
+
+/* Draggable parts: grab cursor, a visible ring on every joint, a hover and focus state.
+   touch-action is off only on these parts, so a swipe anywhere else still scrolls the page. */
+[data-drag] { cursor: grab; touch-action: none; }
+svg.dragging, svg.dragging [data-drag] { cursor: grabbing; }
+.hit { fill: #000; fill-opacity: 0; stroke: #000; stroke-opacity: 0; stroke-width: 0.1px; stroke-linecap: round; pointer-events: all; }
+.hit-link { stroke-width: 0.14px; }
+.hit-base { stroke-width: 0.05px; }
+.handle { outline: none; }
+.ring { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.ring-dot { fill: var(--diagram-accent-text); }
+.focus-ring { display: none; fill: none; stroke: var(--diagram-accent-text); stroke-width: 2.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.handle:focus-visible .focus-ring { display: inline; }
+.handle:focus-visible .ring { fill: var(--diagram-accent); stroke-width: 3.5; }
+.grip { fill: var(--diagram-accent-text); stroke: none; }
+svg[data-hot="bx"] .grip, #h-base:focus-visible .grip { fill: var(--diagram-text); }
+svg[data-hot="q1"] .lb1, svg[data-hot="q2"] .lb2, svg[data-hot="q3"] .lb3, svg[data-hot="bx"] .lbb { stroke: var(--diagram-accent-text); stroke-width: 3.5; }
+svg[data-hot="q1"] #h-q1 .ring, svg[data-hot="q2"] #h-q2 .ring, svg[data-hot="q3"] #h-q3 .ring { fill: var(--diagram-accent); stroke-width: 3.5; }
+.focus-rect { display: none; fill: none; stroke: var(--diagram-accent-text); stroke-width: 2.5; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+#h-base:focus-visible .focus-rect { display: inline; }
+
+/* Controls: the keyboard and screen-reader fallback, synced with dragging. */
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; margin: 8px 0 4px; }
+@media (min-width: 640px) { .controls { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.control label { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.control output { display: inline-block; width: 8ch; text-align: right; font-size: 13px; font-weight: 400; color: var(--diagram-muted); }
+.control input[type="range"] { display: block; width: 100%; margin: 2px 0 0; accent-color: var(--diagram-accent); min-height: 24px; }
+.control input[type="range"]:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+button { border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--diagram-tint); border-color: var(--diagram-accent-text); }
+
+/* Numbers sit in fixed-width boxes: monospace digits, a reserved sign column and a
+   fixed unit column, so a changing value never moves its neighbors. */
+.val, .control output, .pose dd, .matrix span { font-family: var(--diagram-mono); font-variant-numeric: tabular-nums; white-space: pre; }
+
+/* Pose readouts */
+.poses { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+.pose { border: 1px solid var(--diagram-border); border-radius: 8px; padding: 8px 12px; background: var(--diagram-bg); }
+.pose h2 { font-size: 15px; margin: 0 0 4px; line-height: 1.35; }
+.pose dl { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 1px 14px; margin: 0; font-size: 14px; }
+.pose dt { color: var(--diagram-muted); }
+.pose dd { margin: 0; width: 9ch; text-align: right; }
+.pose.fixed { border-color: var(--diagram-accent); box-shadow: inset 4px 0 var(--diagram-accent); }
+.badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 10px; margin-left: 4px; vertical-align: 1px; background: var(--diagram-tint); color: var(--diagram-accent-text); border: 1px solid var(--diagram-accent); white-space: nowrap; }
+.badge.changing { background: var(--diagram-surface); color: var(--diagram-muted); border-color: var(--diagram-border); }
+.pose dd.flash { animation: flash .6s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--axis-z) 25%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .pose dd.flash { animation: none; } }
+
+/* Transform chain */
+details { margin-top: 10px; border-top: 1px solid var(--diagram-border); padding-top: 6px; }
+summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 4px 0; }
+details p { font-size: 14px; line-height: 1.55; margin: 8px 0; max-width: 900px; }
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0; }
+.chain .op { font-size: 20px; color: var(--diagram-muted); }
+.matrix span { display: inline-block; width: 6ch; text-align: right; }
+.matrix { display: inline-grid; grid-template-columns: repeat(3, auto); gap: 2px 8px; padding: 4px 8px; border-left: 2px solid var(--diagram-line); border-right: 2px solid var(--diagram-line); border-radius: 4px; font-size: 13px; }
+.mat-block { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mat-block .name { font-size: 13px; font-weight: 600; }
+.mat-block.result .matrix { border-color: var(--diagram-accent); background: var(--diagram-tint); }
+.sr-only { position: absolute; top: 0; left: 0; margin: 0; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<svg id="scene" xmlns="http://www.w3.org/2000/svg" viewBox="0 20 650 320" role="group" aria-labelledby="scene-title scene-desc">
+  <title id="scene-title">A camera mounted on a robot arm, with four coordinate frames</title>
+  <desc id="scene-desc">Side view of a wheeled robot with a three-joint arm and a camera mounted on its end effector. Small axis triads mark the world frame on the floor, the robot base frame, the end-effector frame, and the camera frame. In each triad the red arrow is the x-axis and the blue arrow is the z-axis, which points up in the world frame. Drag the base along the floor or drag a joint to rotate it. The sliders below do the same. Distances are in meters.</desc>
+  <defs>
+    <!-- One axis triad in meters: x (red) and z (blue), 0.16 m long. -->
+    <g id="triad" class="triad">
+      <line class="axis-x" x1="0" y1="0" x2="0.13" y2="0"/>
+      <polygon class="axis-x" points="0.16,0 0.125,0.02 0.125,-0.02"/>
+      <line class="axis-z" x1="0" y1="0" x2="0" y2="0.13"/>
+      <polygon class="axis-z" points="0,0.16 0.02,0.125 -0.02,0.125"/>
+      <circle r="0.015"/>
+    </g>
+  </defs>
+
+  <!-- Floor and 0.5 m scale ticks (screen space). -->
+  <line class="floor" x1="0" y1="300" x2="650" y2="300"/>
+  <g id="ticks"></g>
+
+  <!-- The frame chain. #world maps meters (z up) to screen units; each nested
+       group is one transform: world -> base -> joints -> end effector -> camera.
+       Handles are drawn inside the group they rotate, so they follow the arm. -->
+  <g id="world" transform="translate(110 300) scale(180 -180)">
+    <use href="#triad" transform="scale(1.3)"/>
+    <g id="base" transform="translate(0.6 0.1)">
+      <rect class="body lbb" x="-0.22" y="-0.05" width="0.44" height="0.14" rx="0.03"/>
+      <circle class="joint" cx="-0.14" cy="-0.05" r="0.05"/>
+      <circle class="joint" cx="0.14" cy="-0.05" r="0.05"/>
+      <rect class="body lbb" x="-0.05" y="0.09" width="0.1" height="0.11"/>
+      <g id="h-base" class="handle" data-drag="bx" tabindex="0" role="slider" aria-label="Robot base position along the floor" aria-orientation="horizontal">
+        <rect class="hit hit-base" x="-0.22" y="-0.1" width="0.44" height="0.19"/>
+        <rect class="focus-rect" x="-0.37" y="-0.12" width="0.74" height="0.24" rx="0.04"/>
+        <polygon class="grip" points="0.25,-0.04 0.25,0.08 0.33,0.02"/>
+        <polygon class="grip" points="-0.25,-0.04 -0.25,0.08 -0.33,0.02"/>
+      </g>
+      <use href="#triad"/>
+      <g id="j1" transform="translate(0 0.2) rotate(65)">
+        <rect class="body lb1" x="-0.03" y="-0.03" width="0.56" height="0.06" rx="0.03"/>
+        <line class="hit hit-link" data-drag="q1" x1="0" y1="0" x2="0.5" y2="0"/>
+        <g id="h-q1" class="handle" data-drag="q1" tabindex="0" role="slider" aria-label="Shoulder joint angle" aria-orientation="horizontal">
+          <circle class="hit" r="0.06"/><circle class="focus-ring" r="0.075"/>
+          <circle class="ring" r="0.045"/><circle class="ring-dot" r="0.012"/>
+        </g>
+        <g id="j2" transform="translate(0.5 0) rotate(-80)">
+          <rect class="body lb2" x="-0.03" y="-0.025" width="0.46" height="0.05" rx="0.025"/>
+          <line class="hit hit-link" data-drag="q2" x1="0" y1="0" x2="0.4" y2="0"/>
+          <g id="h-q2" class="handle" data-drag="q2" tabindex="0" role="slider" aria-label="Elbow joint angle" aria-orientation="horizontal">
+            <circle class="hit" r="0.06"/><circle class="focus-ring" r="0.075"/>
+            <circle class="ring" r="0.04"/><circle class="ring-dot" r="0.011"/>
+          </g>
+          <g id="j3" transform="translate(0.4 0) rotate(-30)">
+            <rect class="body lb3" x="-0.02" y="-0.02" width="0.14" height="0.04" rx="0.02"/>
+            <g id="ee" transform="translate(0.12 0)">
+              <!-- Gripper palm and fingers. -->
+              <rect class="body lb3" x="-0.01" y="-0.045" width="0.025" height="0.09"/>
+              <rect class="body lb3" x="0.015" y="0.025" width="0.06" height="0.016"/>
+              <rect class="body lb3" x="0.015" y="-0.041" width="0.06" height="0.016"/>
+              <!-- Camera bracket: fixed to the end effector. -->
+              <rect class="body" x="0.012" y="0.045" width="0.012" height="0.025"/>
+              <g id="cam" transform="translate(0.02 0.07) rotate(-15)">
+                <polygon class="view-cone" points="0.05,0.012 0.42,0.13 0.42,-0.13 0.05,-0.012"/>
+                <rect class="camera-body" x="-0.035" y="-0.022" width="0.07" height="0.044" rx="0.008"/>
+                <rect class="camera-body" x="0.035" y="-0.013" width="0.018" height="0.026"/>
+              </g>
+            </g>
+            <line class="hit hit-link" data-drag="q3" x1="0" y1="0" x2="0.2" y2="0"/>
+            <g id="h-q3" class="handle" data-drag="q3" tabindex="0" role="slider" aria-label="Wrist joint angle" aria-orientation="horizontal">
+              <circle class="hit" r="0.055"/><circle class="focus-ring" r="0.07"/>
+              <circle class="ring" r="0.034"/><circle class="ring-dot" r="0.01"/>
+            </g>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+
+  <!-- Triads for the moving frames sit on top of the arm art. Their transforms
+       come from the same matrix chain the readout uses. -->
+  <g id="overlay" transform="translate(110 300) scale(180 -180)">
+    <use id="tri-ee" href="#triad"/>
+    <use id="tri-cam" href="#triad"/>
+  </g>
+
+  <!-- Labels in screen space so text stays upright. Each one is a group moved with
+       translate() to its frame origin. The text sits at a fixed offset inside the
+       group, so it never reflows or avoids anything. -->
+  <g id="labels" aria-hidden="true">
+    <text class="axis-letter axis-x" x="154" y="294">x</text>
+    <text class="axis-letter axis-z" x="116" y="256">z</text>
+    <text class="frame-label" x="104" y="324" text-anchor="end">World<tspan class="wf"> frame</tspan></text>
+    <g id="lbl-base"><text class="frame-label" x="52" y="-8">Base<tspan class="wf"> frame</tspan></text></g>
+    <g id="lbl-ee"><path class="leader" d="M0 0L10 20"/><text class="frame-label" x="10" y="38">End effector<tspan class="wf"> frame</tspan></text></g>
+    <g id="lbl-cam"><path class="leader camera" d="M0 0L20 -14"/><text class="frame-label camera" x="24" y="-18">Camera<tspan class="wf"> frame</tspan></text></g>
+  </g>
+</svg>
+<p class="key"><span><b class="x">Red</b> = x-axis</span><span><b class="z">Blue</b> = z-axis (up in the world frame)</span><span>y points into the screen</span><span>θ = angle of x-axis, counterclockwise</span><span>Units: meters</span></p>
+
+<div class="controls">
+  <div class="control"><label for="base-x">Robot base along floor <output id="base-x-out" for="base-x"></output></label>
+    <input id="base-x" type="range" min="0.4" max="1.0" step="0.01" value="0.6"></div>
+  <div class="control"><label for="q1">Shoulder joint <output id="q1-out" for="q1"></output></label>
+    <input id="q1" type="range" min="35" max="135" step="1" value="65"></div>
+  <div class="control"><label for="q2">Elbow joint <output id="q2-out" for="q2"></output></label>
+    <input id="q2" type="range" min="-125" max="-30" step="1" value="-80"></div>
+  <div class="control"><label for="q3">Wrist joint <output id="q3-out" for="q3"></output></label>
+    <input id="q3" type="range" min="-75" max="75" step="1" value="-30"></div>
+</div>
+<div class="buttons">
+  <button id="drive" type="button" aria-pressed="false">Drive the base back and forth</button>
+  <button id="reset" type="button">Reset</button>
+</div>
+
+<div class="poses">
+  <section class="pose fixed" aria-labelledby="pose-ee-h">
+    <h2 id="pose-ee-h">Camera pose in end-effector frame <span class="badge">Unchanged</span></h2>
+    <dl>
+      <dt>Position x</dt><dd id="ee-x"></dd>
+      <dt>Position z</dt><dd id="ee-z"></dd>
+      <dt>Orientation θ</dt><dd id="ee-th"></dd>
+    </dl>
+  </section>
+  <section class="pose" aria-labelledby="pose-w-h">
+    <h2 id="pose-w-h">Camera pose in world frame <span class="badge changing">Changes</span></h2>
+    <dl>
+      <dt>Position x</dt><dd id="w-x"></dd>
+      <dt>Position z</dt><dd id="w-z"></dd>
+      <dt>Orientation θ</dt><dd id="w-th"></dd>
+    </dl>
+  </section>
+</div>
+
+<details id="chain-details">
+  <summary>Show the coordinate transformation</summary>
+  <p>Each nested frame is a <strong>rigid-body transform</strong>: a translation plus a rotation. Combining them converts the camera's pose from the end-effector frame to the world frame. This is a <strong>coordinate transformation</strong>.</p>
+  <p>In 3D, each transform is a 4×4 matrix (or a position and a quaternion). This side view needs only x, z and one angle, so each transform here is a 3×3 matrix: the rotation fills the top-left 2×2 block and the translation, in meters, fills the right column.</p>
+  <div class="chain" id="chain">
+    <div class="mat-block result"><span class="name">T<sub>world→camera</sub></span><div class="matrix" id="m-wc"></div></div>
+    <span class="op">=</span>
+    <div class="mat-block"><span class="name">T<sub>world→base</sub></span><div class="matrix" id="m-wb"></div></div>
+    <span class="op">·</span>
+    <div class="mat-block"><span class="name">T<sub>base→ee</sub></span><div class="matrix" id="m-be"></div></div>
+    <span class="op">·</span>
+    <div class="mat-block"><span class="name">T<sub>ee→camera</sub></span><div class="matrix" id="m-ec"></div></div>
+  </div>
+</details>
+<p id="status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const svg = document.getElementById('scene');
+  const $ = id => document.getElementById(id);
+  const S = 180, OX = 110, OY = 300;            // screen units per meter; world origin on screen
+  const L1 = 0.5, L2 = 0.4, L3 = 0.12, SHOULDER_Z = 0.2, BASE_Z = 0.1;
+  const CAM = { x: 0.02, z: 0.07, th: -15 };    // camera pose in the end-effector frame (fixed mount)
+  const DEFAULTS = { bx: 0.6, q1: 65, q2: -80, q3: -30 };
+  const LIMITS = { bx: [0.4, 1.0], q1: [35, 135], q2: [-125, -30], q3: [-75, 75] };
+  const SLIDER = { bx: 'base-x', q1: 'q1', q2: 'q2', q3: 'q3' };
+  const NAMES = { bx: 'Robot base', q1: 'Shoulder', q2: 'Elbow', q3: 'Wrist' };
+  const HANDLE = { bx: 'h-base', q1: 'h-q1', q2: 'h-q2', q3: 'h-q3' };
+  const state = { ...DEFAULTS };                // the single source of truth; sliders and dragging both write it
+  const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+
+  // 3x3 homogeneous transforms for the x-z side view.
+  const rad = d => d * Math.PI / 180;
+  const T = (x, z, thDeg) => {
+    const c = Math.cos(rad(thDeg)), s = Math.sin(rad(thDeg));
+    return [[c, -s, x], [s, c, z], [0, 0, 1]];
+  };
+  const mul = (A, B) => A.map(row => [0, 1, 2].map(j => row.reduce((sum, a, k) => sum + a * B[k][j], 0)));
+  const chain = (...Ms) => Ms.reduce(mul);
+  const pose = M => ({ x: M[0][2], z: M[1][2], th: Math.atan2(M[1][0], M[0][0]) * 180 / Math.PI });
+
+  // Fixed decimals; a true minus sign. Boxes in CSS are fixed-width and right-aligned.
+  const fmt = (v, d) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d).replace('-', '−');
+  const toScreen = (x, z) => [OX + S * x, OY - S * z];
+  const svgT = M => `matrix(${M[0][0]} ${M[1][0]} ${M[0][1]} ${M[1][1]} ${M[0][2]} ${M[1][2]})`;
+
+  // Scale ticks every 0.5 m along the floor.
+  for (let m = 0.5; m <= 2.5; m += 0.5) {
+    const [px] = toScreen(m, 0);
+    $('ticks').insertAdjacentHTML('beforeend',
+      `<line class="floor-hatch" x1="${px}" y1="300" x2="${px}" y2="307"/>` +
+      `<text class="scale-label" x="${px}" y="326" text-anchor="middle">${m.toFixed(1)} m</text>`);
+  }
+
+  const T_ee_cam = T(CAM.x, CAM.z, CAM.th);
+  let ready = false;
+  const matrixHTML = (el, M) => { el.innerHTML = M.flat().map(v => `<span>${fmt(v, 3)}</span>`).join(''); };
+
+  function update() {
+    const { bx, q1, q2, q3 } = state;
+    $('base-x-out').value = `${fmt(bx, 2)} m`;
+    $('q1-out').value = `${fmt(q1, 0)}°`;
+    $('q2-out').value = `${fmt(q2, 0)}°`;
+    $('q3-out').value = `${fmt(q3, 0)}°`;
+    for (const k of Object.keys(SLIDER)) {
+      const input = $(SLIDER[k]);
+      if (document.activeElement !== input || +input.value !== Math.round(state[k] / +input.step) * +input.step) input.value = state[k];
+      const h = $(HANDLE[k]);
+      h.setAttribute('aria-valuemin', LIMITS[k][0]);
+      h.setAttribute('aria-valuemax', LIMITS[k][1]);
+      h.setAttribute('aria-valuenow', k === 'bx' ? bx.toFixed(2) : Math.round(state[k]));
+      h.setAttribute('aria-valuetext', k === 'bx' ? `${bx.toFixed(2)} meters` : `${Math.round(state[k])} degrees`);
+    }
+
+    // Nested SVG groups: the drawing itself is the frame chain.
+    $('base').setAttribute('transform', `translate(${bx} ${BASE_Z})`);
+    $('j1').setAttribute('transform', `translate(0 ${SHOULDER_Z}) rotate(${q1})`);
+    $('j2').setAttribute('transform', `translate(${L1} 0) rotate(${q2})`);
+    $('j3').setAttribute('transform', `translate(${L2} 0) rotate(${q3})`);
+
+    // The same chain as matrices.
+    const T_world_base = T(bx, BASE_Z, 0);
+    const T_base_ee = chain(T(0, SHOULDER_Z, q1), T(L1, 0, 0), T(0, 0, q2), T(L2, 0, 0), T(0, 0, q3), T(L3, 0, 0));
+    const T_world_ee = mul(T_world_base, T_base_ee);
+    const T_world_cam = chain(T_world_base, T_base_ee, T_ee_cam);
+
+    $('tri-ee').setAttribute('transform', svgT(T_world_ee));
+    $('tri-cam').setAttribute('transform', svgT(T_world_cam));
+
+    // Labels only translate to their frame origin. Their offset inside the group is fixed.
+    const place = (id, M) => {
+      const [px, py] = toScreen(M[0][2], M[1][2]);
+      $(id).setAttribute('transform', `translate(${px} ${py})`);
+    };
+    place('lbl-base', T_world_base);
+    place('lbl-ee', T_world_ee);
+    place('lbl-cam', T_world_cam);
+
+    // Readouts.
+    const pe = pose(T_ee_cam), pw = pose(T_world_cam);
+    $('ee-x').textContent = `${fmt(pe.x, 3)} m`;
+    $('ee-z').textContent = `${fmt(pe.z, 3)} m`;
+    $('ee-th').textContent = `${fmt(pe.th, 1)}°`;
+    const set = (id, text) => {
+      const el = $(id);
+      if (el.textContent === text) return;
+      el.textContent = text;
+      if (ready) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    };
+    set('w-x', `${fmt(pw.x, 3)} m`);
+    set('w-z', `${fmt(pw.z, 3)} m`);
+    set('w-th', `${fmt(pw.th, 1)}°`);
+
+    matrixHTML($('m-wb'), T_world_base);
+    matrixHTML($('m-be'), T_base_ee);
+    matrixHTML($('m-ec'), T_ee_cam);
+    matrixHTML($('m-wc'), T_world_cam);
+    ready = true;
+    window.__posesFrames = { state, T_world_base, T_base_ee, T_ee_cam, T_world_cam, pe, pw };
+  }
+
+  let announceTimer;
+  function announce() {
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(() => {
+      $('status').textContent = `Camera in world frame: x ${$('w-x').textContent.trim()}, z ${$('w-z').textContent.trim()}, θ ${$('w-th').textContent.trim()}. Camera in end-effector frame unchanged.`;
+    }, 400);
+  }
+  function setState(key, value) {
+    state[key] = clamp(value, LIMITS[key]);
+    update();
+    announce();
+  }
+
+  // Sliders: the keyboard and screen-reader fallback.
+  for (const [key, id] of Object.entries(SLIDER)) {
+    $(id).addEventListener('input', () => { stopDrive(); setState(key, +$(id).value); });
+    $(id).addEventListener('pointerdown', stopDrive);
+  }
+
+  // Dragging. Pointer events with capture, so a drag keeps working outside the handle.
+  const wrap = d => ((d + 540) % 360) - 180;
+  const toWorld = e => {
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    return { x: (p.x - OX) / S, z: (OY - p.y) / S };
+  };
+  // World position of each joint pivot, and the world direction of the link that starts there.
+  const pivots = () => {
+    const a1 = state.q1, a2 = a1 + state.q2, a3 = a2 + state.q3;
+    const p1 = { x: state.bx, z: BASE_Z + SHOULDER_Z };
+    const p2 = { x: p1.x + L1 * Math.cos(rad(a1)), z: p1.z + L1 * Math.sin(rad(a1)) };
+    const p3 = { x: p2.x + L2 * Math.cos(rad(a2)), z: p2.z + L2 * Math.sin(rad(a2)) };
+    return { q1: [p1, a1], q2: [p2, a2], q3: [p3, a3] };
+  };
+  const angleOf = (p, o) => Math.atan2(p.z - o.z, p.x - o.x) * 180 / Math.PI;
+
+  let drag = null;
+  svg.addEventListener('pointerdown', e => {
+    const part = e.target.closest('[data-drag]');
+    if (!part || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    stopDrive();
+    const key = part.dataset.drag, w = toWorld(e);
+    drag = { id: e.pointerId, key, raw: state[key] };
+    if (key === 'bx') {
+      drag.offset = w.x - state.bx;
+    } else {
+      const [o, dir] = pivots()[key];
+      drag.o = o;
+      // A ring turns its link toward the pointer. A link keeps the point you grabbed under the pointer.
+      const near = Math.hypot(w.x - o.x, w.z - o.z) < 0.07;
+      drag.last = part.classList.contains('handle') || near ? dir : angleOf(w, o);
+    }
+    svg.setPointerCapture(e.pointerId);
+    svg.classList.add('dragging');
+    svg.dataset.hot = key;
+  });
+  svg.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const w = toWorld(e);
+    if (drag.key === 'bx') {
+      setState('bx', w.x - drag.offset);
+      return;
+    }
+    if (Math.hypot(w.x - drag.o.x, w.z - drag.o.z) < 0.03) return;
+    const a = angleOf(w, drag.o);
+    drag.raw = clamp(drag.raw + wrap(a - drag.last), LIMITS[drag.key]);
+    drag.last = a;
+    setState(drag.key, drag.raw);
+  });
+  const endDrag = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    svg.classList.remove('dragging');
+    const under = e.type === 'pointerup' ? document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drag]') : null;
+    if (under) svg.dataset.hot = under.dataset.drag; else delete svg.dataset.hot;
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+  svg.addEventListener('lostpointercapture', endDrag);
+
+  // Hover and focus state: highlight the whole part that will move.
+  svg.addEventListener('pointerover', e => {
+    if (drag) return;
+    const part = e.target.closest('[data-drag]');
+    if (part) svg.dataset.hot = part.dataset.drag; else delete svg.dataset.hot;
+  });
+  svg.addEventListener('pointerleave', () => { if (!drag) delete svg.dataset.hot; });
+  svg.addEventListener('focusin', e => {
+    const part = e.target.closest('[data-drag]');
+    if (part && e.target.matches(':focus-visible')) svg.dataset.hot = part.dataset.drag;
+  });
+  svg.addEventListener('focusout', () => { if (!drag) delete svg.dataset.hot; });
+
+  // Arrow keys on a focused handle. Shift takes bigger steps.
+  svg.addEventListener('keydown', e => {
+    const part = e.target.closest('.handle');
+    if (!part) return;
+    const key = part.dataset.drag;
+    const small = key === 'bx' ? 0.01 : 1;
+    const step = small * (e.shiftKey ? 5 : 1);
+    const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    let value;
+    if (dir) value = state[key] + dir * step;
+    else if (e.key === 'PageUp') value = state[key] + small * 10;
+    else if (e.key === 'PageDown') value = state[key] - small * 10;
+    else if (e.key === 'Home') value = LIMITS[key][0];
+    else if (e.key === 'End') value = LIMITS[key][1];
+    else return;
+    e.preventDefault();
+    stopDrive();
+    setState(key, key === 'bx' ? Math.round(value * 100) / 100 : Math.round(value));
+  });
+
+  // Drive the base back and forth along the floor.
+  let raf = 0, t0 = 0, phase0 = 0;
+  const drive = $('drive');
+  function step(t) {
+    if (!t0) { t0 = t; phase0 = Math.asin(Math.max(-1, Math.min(1, (state.bx - 0.7) / 0.3))); }
+    state.bx = 0.7 + 0.3 * Math.sin(phase0 + (t - t0) / 1400);
+    update();
+    raf = requestAnimationFrame(step);
+  }
+  function stopDrive() { cancelAnimationFrame(raf); raf = 0; t0 = 0; drive.setAttribute('aria-pressed', 'false'); }
+  drive.addEventListener('click', () => {
+    if (raf) { stopDrive(); return; }
+    drive.setAttribute('aria-pressed', 'true');
+    raf = requestAnimationFrame(step);
+  });
+  $('reset').addEventListener('click', () => {
+    stopDrive();
+    Object.assign(state, DEFAULTS);
+    update();
+  });
+  update();
+
+  // Theme from the parent Sphinx page.
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height, so the
+  // page-side bridge can fit the frame to the figure. The frame never scrolls.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    const reportHeight = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    document.fonts?.ready.then(reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

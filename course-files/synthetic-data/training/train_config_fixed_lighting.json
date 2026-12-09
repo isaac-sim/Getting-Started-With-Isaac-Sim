@@ -1,0 +1,36 @@
+{
+  "detector": "duck_ball_person_fixed_lighting",
+  "dataset": {
+    "frames": 5000,
+    "seed": 1,
+    "room": "playroom",
+    "lighting": "fixed",
+    "floors": "train",
+    "motion_blur_share": 0.0,
+    "width": 640,
+    "height": 360,
+    "ball_boxes_and_person_boxes": 6359
+  },
+  "model": {
+    "start_from": "PekingU/rtdetr_v2_r18vd (RT-DETRv2-R18, COCO-pretrained)",
+    "classes": [
+      "ball",
+      "person"
+    ],
+    "input_size": 640
+  },
+  "training": {
+    "epochs": 30,
+    "batch_size": 16,
+    "optimizer": "AdamW",
+    "learning_rate": 0.0001,
+    "backbone_learning_rate": 1e-05,
+    "schedule": "cosine with warm-up",
+    "augmentation": [
+      "horizontal_flip"
+    ],
+    "colour_jitter": false,
+    "validation": "5% of the training frames",
+    "keep": "epoch with the lowest validation loss"
+  }
+}

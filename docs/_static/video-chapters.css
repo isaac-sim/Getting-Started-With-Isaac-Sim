@@ -1,0 +1,277 @@
+/*
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+/* YouTube-style controls over course videos that carry a chapters track.
+   The overlay sits on the video, so it uses fixed dark colors in both themes. */
+.vc-player {
+  --vc-fill: #76b900;
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  background: #000;
+  color: #fff;
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+
+.vc-player video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.vc-player:fullscreen {
+  display: flex;
+  align-items: center;
+  border-radius: 0;
+}
+
+.vc-player:-webkit-full-screen {
+  display: flex;
+  align-items: center;
+}
+
+.vc-player:fullscreen video {
+  height: 100%;
+  object-fit: contain;
+}
+
+.vc-player:-webkit-full-screen video {
+  height: 100%;
+  object-fit: contain;
+}
+
+.vc-player:focus-visible {
+  outline: 2px solid var(--vc-fill);
+  outline-offset: -2px;
+}
+
+.vc-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 10px;
+  pointer-events: none;
+  /* Hidden state: only the thin progress bar stays on screen. */
+  z-index: 1;
+  z-index: 1;
+  transform: translateY(38px);
+  transition: transform 0.15s ease;
+}
+
+.vc-controls::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 110px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.75));
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: -1;
+}
+
+.vc-paused .vc-controls,
+.vc-show .vc-controls,
+.vc-player:focus-visible .vc-controls {
+  transform: none;
+}
+
+.vc-paused .vc-controls::before,
+.vc-show .vc-controls::before,
+.vc-player:focus-visible .vc-controls::before {
+  opacity: 1;
+}
+
+.vc-player:has(:focus-visible) .vc-controls {
+  transform: none;
+}
+
+.vc-player:has(:focus-visible) .vc-controls::before {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .vc-player:hover .vc-controls {
+    transform: none;
+  }
+
+  .vc-player:hover .vc-controls::before {
+    opacity: 1;
+  }
+}
+
+.vc-progress {
+  display: flex;
+  gap: 3px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.vc-seg {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  height: 18px;
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.vc-seg-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 2px;
+  transition: height 0.1s ease;
+}
+
+.vc-seg:hover .vc-seg-bar,
+.vc-seg:focus-visible .vc-seg-bar {
+  height: 8px;
+}
+
+.vc-seg-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--vc-fill);
+}
+
+.vc-seg:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.vc-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 38px;
+  pointer-events: none;
+}
+
+.vc-row > * {
+  pointer-events: auto;
+}
+
+.vc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: #fff;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.vc-btn svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+
+.vc-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.vc-btn:focus-visible {
+  outline: 2px solid var(--vc-fill);
+  outline-offset: 0;
+}
+
+.vc-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vc-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-title::before {
+  content: "\2022";
+  margin-right: 0.5rem;
+  opacity: 0.6;
+}
+
+.vc-tip {
+  position: absolute;
+  bottom: 62px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 80%;
+  padding: 4px 8px;
+  color: #fff;
+  background: rgba(20, 20, 20, 0.92);
+  border-radius: 4px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.vc-tip-on {
+  visibility: visible;
+}
+
+.vc-tip-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vc-tip-time {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+@media (pointer: coarse) {
+  .vc-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vc-controls,
+  .vc-controls::before,
+  .vc-seg-bar {
+    transition: none;
+  }
+}

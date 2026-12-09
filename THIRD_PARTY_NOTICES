@@ -1,0 +1,120 @@
+Third-Party Notices
+===================
+
+This repository contains, or is derived from, the third-party material listed
+below. Each entry gives the source, the license, and where the license or
+notice text is kept in this repository. Material not listed here is covered
+by the top-level LICENSE.
+
+
+1. Microduck meshes and URDF (Pollen Robotics)
+----------------------------------------------
+Files:     course-files/robot-import/urdf/meshes/*.obj, *.mtl (41 pairs)
+           course-files/robot-import/urdf/microduck.urdf (references the meshes)
+Copyright: Pollen Robotics
+License:   Apache License, Version 2.0
+Upstream:  https://github.com/pollen-robotics/microduck
+           (robot design and MJCF: https://github.com/pollen-robotics/microduck_rl)
+Modified:  Yes. The meshes were converted from the Pollen Robotics Microduck USD
+           asset in Isaac Sim 6.2 to Wavefront OBJ, with placeholder gray MTL
+           files, in the frame of each rigid body.
+License text and NOTICE:
+           course-files/robot-import/urdf/meshes/LICENSE
+           course-files/robot-import/urdf/meshes/NOTICE
+
+
+2. three.js (vendored JavaScript)
+---------------------------------
+Files:     docs/_static/interactive/vendor/three/three.core.min.js
+           docs/_static/interactive/vendor/three/three.module.min.js
+           docs/_static/interactive/vendor/three/addons/controls/OrbitControls.js
+Copyright: 2010-2025 three.js authors
+License:   MIT
+Upstream:  https://github.com/mrdoob/three.js
+License text:
+           docs/_static/interactive/vendor/three/LICENSE
+
+
+3. Assets referenced by URL (not included)
+------------------------------------------
+NOTICE AND DISCLAIMER: This software automatically retrieves, accesses or
+interacts with external materials. Those retrieved materials are not
+distributed with this software and are governed solely by separate terms,
+conditions and licenses. You are solely responsible for finding, reviewing and
+complying with all applicable terms, conditions, and licenses, and for
+verifying the security, integrity and suitability of any retrieved materials
+for your specific use case. This software is provided "AS IS", without
+warranty of any kind. The author makes no representations or warranties
+regarding any retrieved materials, and assumes no liability for any losses,
+damages, liabilities or legal consequences from your use or inability to use
+this software or any retrieved materials. Use this software and the retrieved
+materials at your own risk.
+
+The course scenes load some assets by URL instead of copying them:
+
+- SimReady Central assets (nvidia/simready-assets on Hugging Face), under the
+  Creative Commons Attribution 4.0 International license (CC BY 4.0).
+- Isaac Sim 6.2 asset library content, under the NVIDIA Isaac Sim Additional
+  Software and Materials License.
+
+The asset list and credits are in
+docs/authoring-simulation-ready-assets-in-isaac-sim/05-conclusion.md.
+
+
+4. Build and run dependencies (installed by the user, not included)
+--------------------------------------------------------------------
+These packages are not copied into this repository. uv, pip, or apt installs
+them on the user's machine. They are listed for reference.
+
+Docs build (pyproject.toml, versions pinned in uv.lock):
+  sphinx 8.2.3 (BSD-2-Clause), myst-parser 4.0.1 (MIT), sphinx-design 0.6.1
+  (MIT), sphinx-copybutton 0.5.2 (MIT), sphinx-llm 0.4.1 (Apache-2.0),
+  sphinx-markdown-builder 0.6.11 (MIT), pydata-sphinx-theme 0.16.1
+  (BSD-3-Clause).
+  Transitive packages in uv.lock use BSD, MIT, Apache-2.0, PSF-2.0, MPL-2.0
+  (certifi), 0BSD/CC0 (roman-numerals-py) and public-domain/BSD-2-Clause
+  (docutils) licenses.
+
+Course scripts:
+  numpy (BSD-3-Clause), pillow (MIT-CMU, formerly HPND), onnxruntime (MIT),
+  opencv-python-headless (Apache-2.0), matplotlib (Matplotlib license),
+  PyYAML (MIT), pytest (MIT), beautifulsoup4 (MIT, docs/_tools/audit_html.py),
+  torch and transformers (BSD-3-Clause and Apache-2.0, used only by
+  course-files/synthetic-data/scripts/export_coco_detector.py), TensorRT and
+  cuda-python (NVIDIA licenses, optional detector backend in
+  course-files/ros2_ws/src/duck_perception/duck_perception/detector.py).
+
+ROS 2 and Isaac ROS (apt packages and containers):
+  ROS 2 Jazzy packages rclpy, launch, launch_ros, std_msgs, sensor_msgs,
+  geometry_msgs, tf2_ros, rosgraph_msgs, vision_msgs (ros-jazzy-vision-msgs)
+  and rqt_image_view (ros-jazzy-rqt-image-view): Apache-2.0 or BSD-3-Clause,
+  as stated in each package. Isaac ROS 4.6 (isaac-ros-cli and its development
+  container): Apache-2.0 for the Isaac ROS repositories, with the NVIDIA
+  licenses that apply to the container base images.
+
+NVIDIA applications:
+  Isaac Sim 6.2 (Apache-2.0 source, with the NVIDIA Isaac Sim Additional
+  Software and Materials License for binaries and assets) and Isaac Lab
+  (BSD-3-Clause and Apache-2.0).
+
+
+5. Models, datasets and code downloaded by the user (not included)
+-------------------------------------------------------------------
+Optional lessons tell the user to download these from their upstream sources.
+They are not copied into this repository.
+The NOTICE AND DISCLAIMER in section 3 also applies to these materials.
+
+  PekingU/rtdetr_v2_r18vd (RT-DETRv2-R18), Apache-2.0:
+    https://huggingface.co/PekingU/rtdetr_v2_r18vd
+  nvidia/Cosmos3-Nano-Sim-Transfer and nvidia/Cosmos3-Nano (text tokenizer),
+    OpenMDW License 1.1 (https://openmdw.ai/license/1-1/):
+    https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Transfer
+    https://huggingface.co/nvidia/Cosmos3-Nano
+  Wan-AI/Wan2.2-TI2V-5B (Wan2.2_VAE.pth only), Apache-2.0:
+    https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B
+  NVIDIA cosmos-framework (commit 1c7676e), OpenMDW License Agreement,
+    version 1.1 (OpenMDW-1.1): https://github.com/NVIDIA/cosmos-framework
+  nvidia/PhysicalAI-Robotics-NuRec sample scenes, CC BY 4.0:
+    https://huggingface.co/datasets/nvidia/PhysicalAI-Robotics-NuRec
+  pollen-robotics/microduck_rl (reference MJCF for the agentic import),
+    Apache-2.0: https://github.com/pollen-robotics/microduck_rl

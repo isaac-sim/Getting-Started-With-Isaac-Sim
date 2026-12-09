@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+_build/
+dist/
+wheels/
+*.egg-info
+
+# Added
+.venv/
+
+
+
+# colcon workspace and its venv (course-files/ros2_ws)
+course-files/ros2_ws/build/
+course-files/ros2_ws/install/
+course-files/ros2_ws/log/
+course-files/ros2_ws/venv/
+__pycache__/

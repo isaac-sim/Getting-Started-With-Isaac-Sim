@@ -1,0 +1,106 @@
+/*
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+/* Copied verbatim from getting-started-with-isaac-lab docs/_static/custom.css ("Code block labels"). */
+/* Code block labels describe how learners should use each snippet. */
+.bd-article {
+    --course-code-background: #fff;
+    --course-reference-background: #f1f3f5;
+    --course-code-border: #d1d5db;
+}
+
+html[data-theme="dark"] .bd-article {
+    --course-code-background: #181b20;
+    --course-reference-background: #252a31;
+    --course-code-border: #49515c;
+}
+
+.bd-article div.copy-code,
+.bd-article div.view-code,
+.bd-article div.terminal-output {
+    position: relative;
+}
+
+.bd-article div.copy-code > .highlight > pre,
+.bd-article div.view-code > .highlight > pre,
+.bd-article div.terminal-output > .highlight > pre {
+    padding-top: 1.25rem;
+    background: var(--course-code-background);
+    border: 1px solid var(--course-code-border);
+    border-radius: 0.375rem;
+}
+
+.bd-article div.view-code > .highlight > pre,
+.bd-article div.terminal-output > .highlight > pre {
+    background: var(--course-reference-background);
+}
+
+.bd-article div.optional-dashed > .highlight > pre {
+    border-style: dashed;
+}
+
+.bd-article div.copy-code::before,
+.bd-article div.view-code::before,
+.bd-article div.terminal-output::before {
+    content: "Paste";
+    position: absolute;
+    top: 0;
+    left: 1rem;
+    transform: translateY(-50%);
+    z-index: 1;
+    padding: 0 0.4rem;
+    background: var(--course-code-background);
+    color: var(--pst-color-text-base);
+    font-family: var(--pst-font-family-base);
+    font-size: 0.8rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.bd-article div.run-code::before { content: "Run"; }
+.bd-article div.view-code::before { content: "Reference"; }
+.bd-article div.terminal-output::before { content: "Output"; }
+.bd-article div.copy-code.optional-dashed::before { content: "Optional: Paste"; }
+.bd-article div.run-code.optional-dashed::before { content: "Optional: Run"; }
+
+.bd-article .copy-code .copybtn {
+    opacity: 1;
+    background-color: var(--course-reference-background);
+    border-color: var(--course-code-border);
+    color: var(--pst-color-text-base);
+}
+
+.bd-article .copy-code .copybtn:hover {
+    background-color: var(--course-code-background);
+}
+
+.bd-article .copy-code .copybtn svg {
+    stroke: currentColor;
+}
+
+/* Also suppress controls if another script adds them to reference blocks. */
+.bd-article .view-code .copybtn,
+.bd-article .terminal-output .copybtn {
+    display: none !important;
+}
+
+/* Wide tables scroll sideways instead of overflowing the page. */
+.bd-article table.table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}

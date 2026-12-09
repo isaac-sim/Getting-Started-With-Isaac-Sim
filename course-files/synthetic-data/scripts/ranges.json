@@ -1,0 +1,88 @@
+{
+  "_about": "Randomization ranges for generate.py. Every range has a reason from the duck's world; see Closing the Gap With Randomization. Distances are along the floor from the duck's head camera.",
+  "balls": {
+    "count": [0, 1, 2],
+    "count_weights": [0.08, 0.72, 0.2],
+    "sphere_prob": 0.7,
+    "diameter_mm": [40, 120],
+    "colours": {
+      "orange": [1.0, 0.45, 0.05],
+      "blue": [0.05, 0.25, 0.9],
+      "red": [0.9, 0.08, 0.08],
+      "yellow": [0.95, 0.9, 0.1],
+      "green": [0.1, 0.7, 0.2],
+      "white": [0.95, 0.95, 0.95],
+      "purple": [0.6, 0.1, 0.7],
+      "pink": [1.0, 0.4, 0.7],
+      "black": [0.1, 0.1, 0.1]
+    },
+    "simready_diameter_mm": {
+      "Golf": 43,
+      "PingPong": 38
+    },
+    "distance_m": [0.2, 3.0]
+  },
+  "toys": {
+    "count": [4, 12],
+    "distance_m": [0.3, 4.0],
+    "exclude": ["Toy04_Marble", "Toy05_MarbleB"],
+    "lookalike_prob": 0.35
+  },
+  "person": {
+    "prob": 0.55,
+    "distance_m": [0.8, 5.0]
+  },
+  "camera": {
+    "height_m": [0.17, 0.23],
+    "pitch_deg": [-25, -2],
+    "roll_deg": [-6, 6],
+    "spot_m": [-1.8, 1.8]
+  },
+  "floor": {
+    "materials": ["Wood/Oak_Planks", "Wood/Walnut_Planks", "Wood/Parquet_Floor", "Wood/Bamboo_Planks", "Carpet/Carpet_Beige", "Carpet/Carpet_Gray", "Stone/Ceramic_Tile_12", "Masonry/Concrete_Polished"],
+    "play_mat_prob": 0.5,
+    "wall_colours": {
+      "cream": [0.93, 0.89, 0.78],
+      "mint": [0.75, 0.9, 0.8],
+      "sky": [0.72, 0.84, 0.95],
+      "peach": [0.97, 0.8, 0.68],
+      "lilac": [0.84, 0.78, 0.93],
+      "grey": [0.7, 0.7, 0.7]
+    }
+  },
+  "lighting": {
+    "random": {
+      "dome_intensity": [150, 2000],
+      "dome_kelvin": [2500, 9000],
+      "sun_on_prob": 0.5,
+      "sun_intensity": [500, 6000],
+      "sun_kelvin": [2500, 7500],
+      "sun_tilt_deg": [15, 80],
+      "lamp_on_prob": 0.5,
+      "lamp_intensity": [5000, 80000],
+      "lamp_kelvin": [2200, 6500]
+    },
+    "shifted": {
+      "dome_intensity": [40, 200],
+      "dome_kelvin": [2200, 3000],
+      "sun_on_prob": 1.0,
+      "sun_intensity": [0, 300],
+      "sun_kelvin": [2000, 2000],
+      "sun_tilt_deg": [15, 80],
+      "lamp_on_prob": 1.0,
+      "lamp_intensity": [5000, 40000],
+      "lamp_kelvin": [2200, 2900]
+    },
+    "fixed": {
+      "dome_intensity": [1000, 1000],
+      "dome_kelvin": [6500, 6500],
+      "sun_on_prob": 1.0,
+      "sun_intensity": [3000, 3000],
+      "sun_kelvin": [6500, 6500],
+      "sun_tilt_deg": [45, 45],
+      "lamp_on_prob": 0.0,
+      "lamp_intensity": [0, 0],
+      "lamp_kelvin": [6500, 6500]
+    }
+  }
+}

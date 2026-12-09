@@ -1,0 +1,126 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the agent reaches Isaac Sim</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* Same tokens as the other course diagrams; local fallbacks let the file open on its own. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1380px; margin: auto; padding: 8px; }
+svg { display: block; width: 100%; height: auto; }
+.narrow { display: none; }
+@media (max-width: 640px) { .wide { display: none; } .narrow { display: block; } }
+
+.card { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; transition: fill .15s, stroke .15s; }
+.card.input { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; }
+.card.output { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; }
+.card.stage { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); }
+.card.strip { fill: none; stroke-dasharray: 8 6; }
+/* Hover and keyboard focus share one highlight. */
+.node:hover .card, .node:focus-visible .card { fill: color-mix(in srgb, var(--diagram-accent) 26%, var(--diagram-bg)); stroke: var(--diagram-accent-text); stroke-width: 3; stroke-dasharray: none; }
+a.node { cursor: pointer; outline: none; text-decoration: none; }
+a.node:focus-visible .card { stroke-dasharray: 6 3; }
+.node-title { fill: var(--diagram-text); font: 700 18px var(--diagram-font); }
+.node-text { fill: var(--diagram-text); font: 15px var(--diagram-font); }
+.node-mono { fill: var(--diagram-muted); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.badge { fill: var(--diagram-accent-text); }
+.badge-num { fill: var(--diagram-bg); font: 700 15px var(--diagram-font); }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; marker-end: url(#arrow-w); }
+.narrow .flow { marker-end: url(#arrow-n); }
+.back { stroke-dasharray: 7 5; }
+.edge-label { fill: var(--diagram-muted); font: 14px var(--diagram-font); }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="wide"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 550" role="group" aria-labelledby="access-w-t access-w-d"><title id="access-w-t">How the agent reaches Isaac Sim</title><desc id="access-w-d">Skills tell the AI agent how to do each task, and the Microduck source files give it the MJCF and meshes. The agent sends Python to the remote Python server in Isaac Sim at 127.0.0.1:8226 and reads the result. You approve the agent's commands, then check the result in the Isaac Sim window.</desc><defs><marker id="arrow-w" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs><g class="node"><rect class="card input" x="25" y="20" width="230" height="170" rx="12"/><text x="43" y="54" class="node-title">Skills</text><text x="43" y="80" class="node-text">Each skill folder holds</text><text x="43" y="100" class="node-text">a SKILL.md that tells</text><text x="43" y="120" class="node-text">the agent how to do one</text><text x="43" y="140" class="node-text">task.</text><text x="43" y="174" class="node-mono">SKILL.md per task</text></g><g class="node" ><rect class="card input" x="25" y="250" width="230" height="190" rx="12"/><text x="43" y="284" class="node-title">Microduck source</text><text x="43" y="306" class="node-title">files</text><text x="43" y="332" class="node-text">We clone the Microduck's</text><text x="43" y="352" class="node-text">robot description and</text><text x="43" y="372" class="node-text">meshes so the agent can</text><text x="43" y="392" class="node-text">import the duck.</text><text x="43" y="424" class="node-mono">MJCF and meshes</text></g><g class="node"><rect class="card stage" x="335" y="135" width="230" height="170" rx="12"/><text x="353" y="169" class="node-title">AI agent</text><text x="353" y="195" class="node-text">A language model that</text><text x="353" y="215" class="node-text">runs commands, edits</text><text x="353" y="235" class="node-text">files and reads results</text><text x="353" y="255" class="node-text">to choose its next step.</text></g><g class="node"><rect class="card step" x="645" y="135" width="230" height="170" rx="12"/><text x="663" y="169" class="node-title">Isaac Sim</text><text x="663" y="195" class="node-text">Its remote Python server</text><text x="663" y="215" class="node-text">runs the agent's code,</text><text x="663" y="235" class="node-text">so we keep that port</text><text x="663" y="255" class="node-text">local.</text><text x="663" y="289" class="node-mono">127.0.0.1:8226</text></g><g class="node"><rect class="card output" x="335" y="360" width="230" height="170" rx="12"/><text x="353" y="394" class="node-title">You</text><text x="353" y="420" class="node-text">We review the agent's</text><text x="353" y="440" class="node-text">plan, approve its</text><text x="353" y="460" class="node-text">commands and check each</text><text x="353" y="480" class="node-text">result in the window.</text></g><path class="flow" d="M255 105H295V190H335"/><path class="flow" d="M255 345H295V250H335"/><path class="flow" d="M565 190H645"/><path class="flow back" d="M645 250H565"/><text x="605" y="180" class="edge-label" text-anchor="middle">Python</text><text x="605" y="274" class="edge-label" text-anchor="middle">result</text><path class="flow" d="M450 360V305"/><text x="462" y="338" class="edge-label">approve</text><path class="flow back" d="M565 445H760V305"/><text x="662" y="434" class="edge-label" text-anchor="middle">check in the window</text></svg></div>
+<div class="narrow"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 1032" role="group" aria-labelledby="access-n-t access-n-d"><title id="access-n-t">How the agent reaches Isaac Sim</title><desc id="access-n-d">Skills tell the AI agent how to do each task, and the Microduck source files give it the MJCF and meshes. The agent sends Python to the remote Python server in Isaac Sim at 127.0.0.1:8226 and reads the result. You approve the agent's commands, then check the result in the Isaac Sim window.</desc><defs><marker id="arrow-n" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs><g class="node"><rect class="card input" x="20" y="16" width="176" height="230" rx="12"/><text x="38" y="50" class="node-title">Skills</text><text x="38" y="76" class="node-text">Each skill folder</text><text x="38" y="96" class="node-text">holds a SKILL.md</text><text x="38" y="116" class="node-text">that tells the</text><text x="38" y="136" class="node-text">agent how to do</text><text x="38" y="156" class="node-text">one task.</text><text x="38" y="230" class="node-mono">SKILL.md per task</text></g><g class="node"><rect class="card input" x="204" y="16" width="176" height="230" rx="12"/><text x="222" y="50" class="node-title">Microduck</text><text x="222" y="72" class="node-title">source files</text><text x="222" y="98" class="node-text">We clone the</text><text x="222" y="118" class="node-text">Microduck's robot</text><text x="222" y="138" class="node-text">description and</text><text x="222" y="158" class="node-text">meshes so the</text><text x="222" y="178" class="node-text">agent can import</text><text x="222" y="198" class="node-text">the duck.</text><text x="222" y="230" class="node-mono">MJCF and meshes</text></g><g transform="translate(0 20)"><path class="flow" d="M108 226V266"/><path class="flow" d="M292 226V246H230V266"/><g class="node"><rect class="card stage" x="40" y="266" width="340" height="170" rx="12"/><text x="58" y="300" class="node-title">AI agent</text><text x="58" y="326" class="node-text">A language model that runs commands,</text><text x="58" y="346" class="node-text">edits files and reads results to</text><text x="58" y="366" class="node-text">choose its next step.</text></g><path class="flow" d="M150 436V486"/><path class="flow back" d="M250 486V436"/><text x="144" y="466" class="edge-label" text-anchor="end">Python</text><text x="256" y="466" class="edge-label">result</text><g class="node"><rect class="card step" x="40" y="486" width="340" height="170" rx="12"/><text x="58" y="520" class="node-title">Isaac Sim</text><text x="58" y="546" class="node-text">Its remote Python server runs the</text><text x="58" y="566" class="node-text">agent's code, so we keep that port</text><text x="58" y="586" class="node-text">local.</text><text x="58" y="640" class="node-mono">127.0.0.1:8226</text></g><path class="flow back" d="M250 826V656"/><text x="262" y="746" class="edge-label">check in the window</text><g class="node"><rect class="card output" x="40" y="826" width="340" height="170" rx="12"/><text x="58" y="860" class="node-title">You</text><text x="58" y="886" class="node-text">We review the agent's plan, approve</text><text x="58" y="906" class="node-text">its commands and check each result in</text><text x="58" y="926" class="node-text">the window.</text></g><path class="flow" d="M40 910H22V351H40"/><text x="34" y="640" class="edge-label" transform="rotate(-90 34 640)" text-anchor="middle" style="display:none">approve</text></g></svg></div>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    const reportHeight = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

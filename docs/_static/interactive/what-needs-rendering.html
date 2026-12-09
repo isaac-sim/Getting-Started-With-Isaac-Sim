@@ -1,0 +1,293 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What needs rendering</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* Fundamentals 02 Rendering and Time, what needs rendering. Same tokens, styles, bridge and interaction
+   as robot-software-loop.html; the iframe is sized to the content like authoring-asset-sources.html.
+   Use the same theme stylesheet, font faces, and tokens as the Sphinx page.
+   Local fallbacks also make this file usable outside a built course. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1380px; margin: auto; padding: 8px; }
+.instructions { margin: 0 0 16px; color: var(--diagram-muted); font-size: 14px; line-height: 1.5; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.diagram { min-width: 0; }
+.explorer { display: grid; grid-template-columns: minmax(200px, 30%) minmax(0, 1fr); gap: 28px; align-items: start; border-top: 1px solid var(--diagram-border); padding-top: 24px; }
+svg { display: block; width: 100%; height: auto; }
+.hotspot { cursor: pointer; outline: none; }
+.hotspot rect { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot .hit-flow { fill: none; stroke: transparent; stroke-width: 22; }
+.hotspot.is-active rect { fill: var(--diagram-accent); fill-opacity: .14; stroke: var(--diagram-accent-text); }
+.hotspot.is-active .hit-flow { stroke: var(--diagram-accent); stroke-opacity: .4; }
+.hotspot:focus-visible rect, .hotspot:focus-visible .hit-flow { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.terms { min-width: 0; }
+.terms h2 { font-size: 16px; margin: 0 0 10px; font-weight: 700; }
+.terms ol { margin: 0; padding-left: 28px; }
+.terms li { padding-left: 3px; border-bottom: 1px solid var(--diagram-border); }
+.terms li::marker { color: var(--diagram-muted); font-size: 14px; font-weight: 700; }
+.terms li:has([aria-current="true"])::marker { color: var(--diagram-accent-text); }
+.term-choice { display: flex; align-items: center; min-height: 44px; padding: 10px 8px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--diagram-text); text-decoration: none; }
+.term-choice:hover { background: var(--diagram-surface); }
+.term-choice:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.term-choice[aria-current="true"] { color: var(--diagram-accent-text); background: var(--diagram-tint); box-shadow: inset 3px 0 var(--diagram-accent); }
+.explanations { min-width: 0; border-left: 1px solid var(--diagram-border); padding-left: 28px; }
+.definition { padding: 0 0 16px; }
+.definition h2 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; }
+.definition p, #empty-prompt { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+.definition h3 { font-size: 14px; margin: 20px 0 6px; }
+.definition .eyebrow { color: var(--diagram-muted); font-size: 13px; margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 539px) {
+  .layout { gap: 16px; }
+  .explorer { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 16px; }
+  .explanations { border-left: 0; padding-left: 0; border-top: 1px solid var(--diagram-border); padding-top: 20px; }
+}
+@media print {
+  .instructions, .terms, #empty-prompt { display: none; }
+  .explorer { display: block; }
+  .explanations { border: 0; padding: 0; }
+  .definition { display: block !important; break-inside: avoid; }
+}
+/* Show the selected explanation without a term index. */
+.explanations { border-left: 0; padding: 18px 0 0; border-top: 1px solid var(--diagram-border); position: relative; }
+.definition { padding: 0; max-width: 900px; }
+.definition h2 { padding-right: 90px; }
+.definition p { margin-bottom: 10px; }
+.definition h3 { margin-top: 12px; }
+#empty-prompt { margin: 0; color: var(--diagram-muted); }
+#clear-selection { position: absolute; right: 0; top: 16px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+#clear-selection:focus-visible { outline: 2px solid var(--diagram-accent); }
+.hotspot { text-decoration: none; }
+.hotspot .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot.is-active .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); }
+.hotspot:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+/* Linked module/diagram highlighting is independent of the pinned explanation. */
+.hotspot.is-related .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); stroke-width: 3; }
+.diagram-note { font-size: 12px; color: var(--diagram-muted); line-height: 1.5; margin: 10px 0 0; }
+@media print { #clear-selection { display: none; } }
+
+
+.diagram { overflow-x: auto; padding: 3px; }
+/* 600 px fits the 1280 px article column (about 625 px) without a sideways scroll. */
+.diagram svg { min-width: 600px; }
+.diagram-label { fill: var(--diagram-text); font: 600 23px var(--diagram-font); }
+.diagram-small { fill: var(--diagram-muted); font: 18px var(--diagram-font); }
+.diagram-key { fill: var(--diagram-accent-text); font: 600 18px var(--diagram-font); }
+.art { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ink { fill: none; stroke: var(--diagram-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.signal { fill: none; stroke: var(--diagram-accent-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow); }
+.return { stroke-dasharray: 7 5; }
+.purple { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; stroke-width: 2; }
+.orange { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; stroke-width: 2; }
+.stage { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; }
+.diagram-key.small { font-size: 16px; }
+.diagram-mono { fill: var(--diagram-text); font: 600 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+</style>
+<style>
+/* This diagram sizes its iframe to the content: the page script resizes the frame from the
+   height posted below, so the explanation takes space only while it is shown (the shared
+   diagram-layout.css reserves the tallest one instead, so it is not used here). */
+#selection-status { margin: 0; }
+/* The frame is resized to fit, so a scrollbar would only flash while it catches up. */
+:root.is-embedded { overflow-y: hidden; }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="layout">
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 568" role="group" aria-labelledby="diagram-title diagram-desc"><title id="diagram-title">What needs rendering</title><desc id="diagram-desc">A scene on the left feeds a renderer, which makes images for two possible users. One is an on-screen view for a person to watch, which headless mode removes. The other is a simulated camera sensor, which still gets images in headless mode. If no sensor needs images, the renderer is skipped entirely. Below, a tilt sensor reads the physics state directly, with no rendering. At the bottom, two lanes of ticks show physics ticks and rendering ticks that follow a separate schedule.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs>
+<!-- Passive artwork. -->
+<rect class="purple" x="10" y="20" width="210" height="380" rx="12"/><text x="115" y="52" class="diagram-key" text-anchor="middle" style="font-size:20px">Simulated world</text>
+<rect class="art" x="28" y="80" width="174" height="90" rx="10"/><text x="115" y="118" class="diagram-label" text-anchor="middle" style="font-size:24px">Scene</text><text x="115" y="148" class="diagram-small" text-anchor="middle" style="font-size:18px">what is in the world</text>
+<rect class="art" x="28" y="290" width="174" height="90" rx="10"/><text x="115" y="328" class="diagram-label" text-anchor="middle" style="font-size:24px">Physics state</text><text x="115" y="358" class="diagram-small" text-anchor="middle" style="font-size:18px">positions, velocities</text>
+<rect class="stage" x="290" y="60" width="270" height="140" rx="12"/><text x="425" y="106" class="diagram-label" text-anchor="middle" style="font-size:26px">Renderer</text><text x="425" y="138" class="diagram-small" text-anchor="middle" style="font-size:19px">makes an image</text><text x="425" y="162" class="diagram-small" text-anchor="middle" style="font-size:19px">from the scene</text>
+<rect x="290" y="220" width="270" height="62" rx="12" fill="none" stroke="var(--diagram-line)" stroke-width="2" stroke-dasharray="8 6"/><text x="425" y="247" class="diagram-key" text-anchor="middle" style="font-size:20px">Skipped entirely</text><text x="425" y="271" class="diagram-small" text-anchor="middle" style="font-size:18px">if no sensor needs images</text>
+<rect class="art" x="640" y="20" width="250" height="110" rx="10"/><text x="765" y="54" class="diagram-label" text-anchor="middle" style="font-size:24px">On-screen view</text><text x="765" y="82" class="diagram-small" text-anchor="middle" style="font-size:18px">for a person to watch</text><text x="765" y="110" class="diagram-key" text-anchor="middle" style="font-size:18px">Headless: removed</text>
+<rect class="orange" x="640" y="150" width="250" height="110" rx="10"/><text x="765" y="184" class="diagram-label" text-anchor="middle" style="font-size:24px">Camera sensor</text><text x="765" y="212" class="diagram-small" text-anchor="middle" style="font-size:18px">image for the robot</text><text x="765" y="240" class="diagram-key" text-anchor="middle" style="font-size:18px">Headless: still renders</text>
+<rect class="art" x="640" y="290" width="250" height="90" rx="10"/><text x="765" y="326" class="diagram-label" text-anchor="middle" style="font-size:24px">Tilt sensor</text><text x="765" y="356" class="diagram-small" text-anchor="middle" style="font-size:18px">reads physics directly</text>
+<path class="flow" d="M220 125H290"/>
+<path class="flow" d="M560 100H600V75H640"/>
+<path class="flow" d="M560 160H600V205H640"/>
+<path class="flow" d="M202 335H640"/>
+<text x="420" y="322" class="diagram-small" text-anchor="middle" style="font-size:17px">no images involved</text>
+<rect class="art" x="10" y="424" width="880" height="134" rx="12"/>
+<text x="30" y="466" class="diagram-label" text-anchor="start" style="font-size:22px">Physics</text><text x="30" y="524" class="diagram-label" text-anchor="start" style="font-size:22px">Rendering</text>
+<path class="ink" d="M190 446V472"/><path class="ink" d="M210 446V472"/><path class="ink" d="M230 446V472"/><path class="ink" d="M250 446V472"/><path class="ink" d="M270 446V472"/><path class="ink" d="M290 446V472"/><path class="ink" d="M310 446V472"/><path class="ink" d="M330 446V472"/><path class="ink" d="M350 446V472"/><path class="ink" d="M370 446V472"/><path class="ink" d="M390 446V472"/><path class="ink" d="M410 446V472"/><path class="ink" d="M430 446V472"/><path class="ink" d="M450 446V472"/><path class="ink" d="M470 446V472"/><path class="ink" d="M490 446V472"/><path class="ink" d="M510 446V472"/><path class="ink" d="M530 446V472"/><path class="ink" d="M550 446V472"/><path class="ink" d="M570 446V472"/><path class="ink" d="M590 446V472"/><path class="ink" d="M610 446V472"/><path class="ink" d="M630 446V472"/><path class="ink" d="M650 446V472"/><path class="ink" d="M670 446V472"/><path class="ink" d="M690 446V472"/><path class="ink" d="M710 446V472"/><path class="ink" d="M730 446V472"/><path class="ink" d="M750 446V472"/><path class="ink" d="M770 446V472"/><path class="ink" d="M790 446V472"/><path class="ink" d="M810 446V472"/><path class="ink" d="M830 446V472"/><path class="ink" d="M850 446V472"/><path class="ink" d="M870 446V472"/>
+<path class="signal" d="M190 502V532"/><path class="signal" d="M330 502V532"/><path class="signal" d="M470 502V532"/><path class="signal" d="M610 502V532"/><path class="signal" d="M750 502V532"/>
+<path class="flow" d="M180 439H880" style="display:none"/>
+<!-- Hotspots: disjoint hit areas. -->
+<a class="hotspot" data-term="renderer" href="#definition-renderer" tabindex="0" role="button" aria-label="Renderer" aria-controls="definition-renderer" aria-expanded="false"><rect class="hit-area" x="286" y="56" width="278" height="148" rx="12"/></a>
+<a class="hotspot" data-term="skip" href="#definition-skip" tabindex="0" role="button" aria-label="Skipping rendering" aria-controls="definition-skip" aria-expanded="false"><rect class="hit-area" x="286" y="218" width="278" height="84" rx="12"/></a>
+<a class="hotspot" data-term="view" href="#definition-view" tabindex="0" role="button" aria-label="On-screen view and headless mode" aria-controls="definition-view" aria-expanded="false"><rect class="hit-area" x="636" y="16" width="258" height="118" rx="12"/></a>
+<a class="hotspot" data-term="camera" href="#definition-camera" tabindex="0" role="button" aria-label="Camera sensor" aria-controls="definition-camera" aria-expanded="false"><rect class="hit-area" x="636" y="146" width="258" height="118" rx="12"/></a>
+<a class="hotspot" data-term="tilt" href="#definition-tilt" tabindex="0" role="button" aria-label="Tilt sensor and other sensors" aria-controls="definition-tilt" aria-expanded="false"><rect class="hit-area" x="636" y="286" width="258" height="98" rx="12"/></a>
+<a class="hotspot" data-term="schedule" href="#definition-schedule" tabindex="0" role="button" aria-label="Rendering schedule" aria-controls="definition-schedule" aria-expanded="false"><rect class="hit-area" x="6" y="420" width="888" height="142" rx="12"/></a>
+</svg></div>
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">Close &times;</button>
+<article class="definition" id="definition-renderer" data-definition="renderer" aria-labelledby="heading-renderer"><h2 id="heading-renderer">Renderer</h2><p><strong>Rendering</strong> produces an image from the scene.</p><p>We might render a view for a person to watch, an image for the robot's camera, or both.</p></article>
+<article class="definition" id="definition-skip" data-definition="skip" aria-labelledby="heading-skip"><h2 id="heading-skip">Skipping rendering</h2><p>If none of the experiment's sensors need rendered images, the simulator can skip rendering entirely.</p></article>
+<article class="definition" id="definition-view" data-definition="view" aria-labelledby="heading-view"><h2 id="heading-view">On-screen view and headless mode</h2><p>This is the view a person watches.</p><p>Most simulators can run without an on-screen display. That setup is called <strong>headless</strong> mode.</p><p>Headless mode removes only this view.</p></article>
+<article class="definition" id="definition-camera" data-definition="camera" aria-labelledby="heading-camera"><h2 id="heading-camera">Camera sensor</h2><p>A simulated camera gets its image from the renderer.</p><p>Headless mode still renders images whenever a simulated camera needs them.</p></article>
+<article class="definition" id="definition-tilt" data-definition="tilt" aria-labelledby="heading-tilt"><h2 id="heading-tilt">Tilt sensor and other sensors</h2><p>Cameras need rendering. Other sensors, like a tilt sensor, get their readings directly from the physics state.</p></article>
+<article class="definition" id="definition-schedule" data-definition="schedule" aria-labelledby="heading-schedule"><h2 id="heading-schedule">Rendering schedule</h2><p>Rendered images follow their own update schedules, separate from the physics rate.</p><p>More rendering work slows a run. It does not change the simulated motion if the schedule and inputs stay the same.</p></article>
+</section>
+</div>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const panel = root.querySelector('.explanations');
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  let selected = '';
+  let preview = '';
+  let hovered = '';
+  let focused = '';
+  root.classList.add('is-enhanced');
+  function render() {
+    const active = selected || preview;
+    definitions.forEach(item => { item.hidden = item.dataset.definition !== active; });
+    panel.hidden = !active;
+    clear.hidden = !active;
+    const source = hovered || focused || selected;
+    const sourceItem = hotspots.find(item => item.dataset.term === source);
+    const sourceModules = (sourceItem?.dataset.modules || '').split(' ').filter(Boolean);
+    hotspots.forEach(item => {
+      const matches = item.dataset.term === active;
+      const linked = item.hasAttribute('data-modules');
+      const related = linked && item.dataset.modules.split(' ').some(module => sourceModules.includes(module));
+      item.classList.toggle('is-active', linked ? item.dataset.term === source : matches);
+      item.classList.toggle('is-related', related);
+      // Only the term whose explanation is displayed is expanded.
+      item.setAttribute('aria-expanded', String(matches));
+    });
+  }
+  function select(term) {
+    selected = term; preview = ''; render();
+    announcement.textContent = definitions.find(item => item.dataset.definition === term).querySelector('h2').textContent + ' selected.';
+  }
+  function reset() { selected = ''; preview = ''; hovered = ''; focused = ''; render(); }
+  hotspots.forEach(item => {
+    item.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hovered = item.dataset.term;
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('pointerleave', () => {
+      if (hovered === item.dataset.term) hovered = '';
+      render();
+    });
+    item.addEventListener('focus', () => {
+      focused = item.dataset.term; hovered = '';
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('blur', () => {
+      if (focused === item.dataset.term) focused = '';
+      render();
+    });
+    item.addEventListener('click', event => { event.preventDefault(); select(item.dataset.term); });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  render();
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    const reportHeight = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    document.documentElement.classList.add('is-embedded');
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

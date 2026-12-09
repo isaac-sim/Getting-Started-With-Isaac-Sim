@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Demo DDS profile (sim on the host, ROS nodes in isaac_ros_dev_container, same uid): shared memory only, with a
+     segment big enough for 640x360 rgb8 frames (691 KB). The FastDDS default (512 KB) fragments them and the
+     best-effort camera subscription loses most frames. -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <transport_descriptors>
+    <transport_descriptor>
+      <transport_id>shm_big</transport_id>
+      <type>SHM</type>
+      <segment_size>16777216</segment_size>
+      <maxMessageSize>4194304</maxMessageSize>
+    </transport_descriptor>
+  </transport_descriptors>
+  <participant profile_name="shm_big_participant" is_default_profile="true">
+    <rtps>
+      <userTransports>
+        <transport_id>shm_big</transport_id>
+      </userTransports>
+      <useBuiltinTransports>false</useBuiltinTransports>
+    </rtps>
+  </participant>
+</profiles>

@@ -1,0 +1,339 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Initialization, pause, and reset in the life of a run</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* Fundamentals 02 lifecycle strip. Same tokens, styles, bridge and interaction as
+   communication-interfaces.html; the iframe is sized to the content.
+   Use the same theme stylesheet, font faces, and tokens as the Sphinx page. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1380px; margin: auto; padding: 8px; }
+.instructions { margin: 0 0 16px; color: var(--diagram-muted); font-size: 14px; line-height: 1.5; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.diagram { min-width: 0; }
+.explorer { display: grid; grid-template-columns: minmax(200px, 30%) minmax(0, 1fr); gap: 28px; align-items: start; border-top: 1px solid var(--diagram-border); padding-top: 24px; }
+svg { display: block; width: 100%; height: auto; }
+.hotspot { cursor: pointer; outline: none; }
+.hotspot rect { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot .hit-flow { fill: none; stroke: transparent; stroke-width: 22; }
+.hotspot.is-active rect { fill: var(--diagram-accent); fill-opacity: .14; stroke: var(--diagram-accent-text); }
+.hotspot.is-active .hit-flow { stroke: var(--diagram-accent); stroke-opacity: .4; }
+.hotspot:focus-visible rect, .hotspot:focus-visible .hit-flow { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.terms { min-width: 0; }
+.terms h2 { font-size: 16px; margin: 0 0 10px; font-weight: 700; }
+.terms ol { margin: 0; padding-left: 28px; }
+.terms li { padding-left: 3px; border-bottom: 1px solid var(--diagram-border); }
+.terms li::marker { color: var(--diagram-muted); font-size: 14px; font-weight: 700; }
+.terms li:has([aria-current="true"])::marker { color: var(--diagram-accent-text); }
+.term-choice { display: flex; align-items: center; min-height: 44px; padding: 10px 8px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--diagram-text); text-decoration: none; }
+.term-choice:hover { background: var(--diagram-surface); }
+.term-choice:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.term-choice[aria-current="true"] { color: var(--diagram-accent-text); background: var(--diagram-tint); box-shadow: inset 3px 0 var(--diagram-accent); }
+.explanations { min-width: 0; border-left: 1px solid var(--diagram-border); padding-left: 28px; }
+.definition { padding: 0 0 16px; }
+.definition h2 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; }
+.definition p, #empty-prompt { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+.definition h3 { font-size: 14px; margin: 20px 0 6px; }
+.definition .eyebrow { color: var(--diagram-muted); font-size: 13px; margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 539px) {
+  .layout { gap: 16px; }
+  .explorer { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 16px; }
+  .explanations { border-left: 0; padding-left: 0; border-top: 1px solid var(--diagram-border); padding-top: 20px; }
+}
+@media print {
+  .instructions, .terms, #empty-prompt { display: none; }
+  .explorer { display: block; }
+  .explanations { border: 0; padding: 0; }
+  .definition { display: block !important; break-inside: avoid; }
+}
+/* Show the selected explanation without a term index. */
+.explanations { border-left: 0; padding: 18px 0 0; border-top: 1px solid var(--diagram-border); position: relative; }
+.definition { padding: 0; max-width: 900px; }
+.definition h2 { padding-right: 90px; }
+.definition p { margin-bottom: 10px; }
+.definition h3 { margin-top: 12px; }
+#empty-prompt { margin: 0; color: var(--diagram-muted); }
+#clear-selection { position: absolute; right: 0; top: 16px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+#clear-selection:focus-visible { outline: 2px solid var(--diagram-accent); }
+.hotspot { text-decoration: none; }
+.hotspot .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot.is-active .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); }
+.hotspot:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+/* Linked module/diagram highlighting is independent of the pinned explanation. */
+.hotspot.is-related .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); stroke-width: 3; }
+.diagram-note { font-size: 12px; color: var(--diagram-muted); line-height: 1.5; margin: 10px 0 0; }
+@media print { #clear-selection { display: none; } }
+
+
+.diagram { overflow-x: auto; padding: 3px; }
+/* 600 px fits the 1280 px article column (about 625 px) without a sideways scroll. */
+.diagram svg { min-width: 600px; }
+.diagram-label { fill: var(--diagram-text); font: 600 23px var(--diagram-font); }
+.diagram-small { fill: var(--diagram-muted); font: 18px var(--diagram-font); }
+.diagram-key { fill: var(--diagram-accent-text); font: 600 18px var(--diagram-font); }
+.art { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ink { fill: none; stroke: var(--diagram-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.signal { fill: none; stroke: var(--diagram-accent-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow); }
+.return { stroke-dasharray: 7 5; }
+.purple { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; stroke-width: 2; }
+.orange { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; stroke-width: 2; }
+.stage { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; }
+.diagram-key.small { font-size: 16px; }
+.diagram-mono { fill: var(--diagram-text); font: 600 16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.badge { fill: var(--diagram-bg); stroke: var(--diagram-accent-text); stroke-width: 2; }
+.badge-text { fill: var(--diagram-accent-text); font: 700 15px var(--diagram-font); }
+.flow.plain { marker-end: none; }
+.warn { fill: none; stroke: #b06e2e; stroke-width: 2; stroke-linejoin: round; }
+.warn-text { fill: var(--diagram-text); font: 700 14px var(--diagram-font); }
+</style>
+<style>
+/* This diagram sizes its iframe to the content: the page script resizes the frame from the
+   height posted below, so the explanation takes space only while it is shown (the shared
+   diagram-layout.css reserves the tallest one instead, so it is not used here). */
+#selection-status { margin: 0; }
+/* The frame is resized to fit, so a scrollbar would only flash while it catches up. */
+:root.is-embedded { overflow-y: hidden; }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="layout">
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 422" role="group" aria-labelledby="diagram-title diagram-desc"><title id="diagram-title">Initialization, pause, and reset in the life of a run</title><desc id="diagram-desc">A left-to-right strip of five stages. 1 Initialize sets robot placement, initial velocity and joint angles, and prepares the controller and the first observations. 2 Step uses the parameters, current state and applied inputs to compute the updated state, and repeats. 3 Pause or resume stops simulated time and keeps the current state, so the run continues from that point. 4 Reset restores the physical state, controller memory, sensor schedules, clock and pending messages, and records how the random generator is initialized. 5 Next run starts from the starting condition the reset established. Two warnings sit under Reset: restoring the pose while the robot is still moving is not the same initial condition, and neither is restoring the physics while an external controller keeps sending commands from the previous run.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs>
+<!-- Passive artwork. -->
+<rect class="stage" x="2" y="58" width="152" height="268" rx="12"/>
+<circle class="badge" cx="20" cy="58" r="13"/><text x="20" y="63" class="badge-text" text-anchor="middle">1</text>
+<text x="78.0" y="98" class="diagram-label" text-anchor="middle" style="font-size:18px">Initialize</text>
+<text x="16" y="130" class="diagram-key" style="font-size:15px">Sets</text>
+<text x="16" y="152" class="diagram-small" style="font-size:15px">robot placement</text>
+<text x="16" y="173" class="diagram-small" style="font-size:15px">initial velocity</text>
+<text x="16" y="194" class="diagram-small" style="font-size:15px">joint angles</text>
+<text x="16" y="225" class="diagram-key" style="font-size:15px">Prepares</text>
+<text x="16" y="247" class="diagram-small" style="font-size:15px">controller</text>
+<text x="16" y="268" class="diagram-small" style="font-size:15px">first observations</text>
+<path class="flow" d="M158 192.0H184"/>
+<rect class="art" x="188" y="58" width="152" height="268" rx="12"/>
+<circle class="badge" cx="206" cy="58" r="13"/><text x="206" y="63" class="badge-text" text-anchor="middle">2</text>
+<text x="264.0" y="98" class="diagram-label" text-anchor="middle" style="font-size:18px">Step</text>
+<text x="202" y="130" class="diagram-key" style="font-size:15px">Uses</text>
+<text x="202" y="152" class="diagram-small" style="font-size:15px">parameters</text>
+<text x="202" y="173" class="diagram-small" style="font-size:15px">current state</text>
+<text x="202" y="194" class="diagram-small" style="font-size:15px">applied inputs</text>
+<text x="202" y="225" class="diagram-key" style="font-size:15px">Computes</text>
+<text x="202" y="247" class="diagram-small" style="font-size:15px">updated state</text>
+<path class="flow" d="M344 192.0H370"/>
+<rect class="art" x="374" y="58" width="152" height="268" rx="12"/>
+<circle class="badge" cx="392" cy="58" r="13"/><text x="392" y="63" class="badge-text" text-anchor="middle">3</text>
+<text x="450.0" y="98" class="diagram-label" text-anchor="middle" style="font-size:18px">Pause / Resume</text>
+<text x="388" y="130" class="diagram-key" style="font-size:15px">Stops</text>
+<text x="388" y="152" class="diagram-small" style="font-size:15px">simulated time</text>
+<text x="388" y="183" class="diagram-key" style="font-size:15px">Keeps</text>
+<text x="388" y="205" class="diagram-small" style="font-size:15px">current state</text>
+<text x="388" y="236" class="diagram-key" style="font-size:15px">Resume</text>
+<text x="388" y="258" class="diagram-small" style="font-size:15px">from that point</text>
+<path class="flow" d="M530 192.0H556"/>
+<rect class="stage" x="560" y="58" width="152" height="268" rx="12"/>
+<circle class="badge" cx="578" cy="58" r="13"/><text x="578" y="63" class="badge-text" text-anchor="middle">4</text>
+<text x="636.0" y="98" class="diagram-label" text-anchor="middle" style="font-size:18px">Reset</text>
+<text x="574" y="130" class="diagram-key" style="font-size:15px">Restores</text>
+<text x="574" y="152" class="diagram-small" style="font-size:15px">physical state</text>
+<text x="574" y="173" class="diagram-small" style="font-size:15px">controller memory</text>
+<text x="574" y="194" class="diagram-small" style="font-size:15px">sensor schedules</text>
+<text x="574" y="215" class="diagram-small" style="font-size:15px">clock</text>
+<text x="574" y="236" class="diagram-small" style="font-size:15px">pending messages</text>
+<text x="574" y="267" class="diagram-key" style="font-size:15px">Records</text>
+<text x="574" y="289" class="diagram-small" style="font-size:15px">generator setup</text>
+<path class="flow" d="M716 192.0H742"/>
+<rect class="art" x="746" y="58" width="152" height="268" rx="12"/>
+<circle class="badge" cx="764" cy="58" r="13"/><text x="764" y="63" class="badge-text" text-anchor="middle">5</text>
+<text x="822.0" y="98" class="diagram-label" text-anchor="middle" style="font-size:18px">Next run</text>
+<text x="760" y="130" class="diagram-key" style="font-size:15px">Starts from</text>
+<text x="760" y="152" class="diagram-small" style="font-size:15px">the condition the</text>
+<text x="760" y="173" class="diagram-small" style="font-size:15px">reset set up</text>
+<path class="flow loop" d="M240 56C240 24 308 24 308 52"/>
+<text x="318" y="38" class="diagram-key" style="font-size:15px">repeats</text>
+<path class="flow plain" d="M636.0 328V346"/>
+<rect class="orange" x="10" y="356" width="435" height="58" rx="10"/>
+<path class="warn" d="M32 370L43 390H21Z"/><text x="32" y="387" class="warn-text" text-anchor="middle">!</text>
+<text x="54" y="381" class="diagram-label" style="font-size:15px">Pose restored, robot still moving</text>
+<text x="54" y="401" class="diagram-small" style="font-size:15px">Not the same initial condition</text>
+<rect class="orange" x="455" y="356" width="435" height="58" rx="10"/>
+<path class="warn" d="M477 370L488 390H466Z"/><text x="477" y="387" class="warn-text" text-anchor="middle">!</text>
+<text x="499" y="381" class="diagram-label" style="font-size:15px">External controller still sends</text>
+<text x="499" y="401" class="diagram-small" style="font-size:15px">commands from the previous run</text>
+<path class="flow plain" d="M227 356V346H672V356"/>
+<!-- Hotspots: disjoint hit areas. -->
+<a class="hotspot" data-term="init" href="#definition-init" tabindex="0" role="button" aria-label="1. Initialize" aria-controls="definition-init" aria-expanded="false"><rect class="hit-area" x="-1" y="53" width="158" height="278" rx="12"/></a>
+<a class="hotspot" data-term="step" href="#definition-step" tabindex="0" role="button" aria-label="2. Step, repeats" aria-controls="definition-step" aria-expanded="false"><rect class="hit-area" x="185" y="14" width="158" height="317" rx="12"/></a>
+<a class="hotspot" data-term="pause" href="#definition-pause" tabindex="0" role="button" aria-label="3. Pause and resume" aria-controls="definition-pause" aria-expanded="false"><rect class="hit-area" x="371" y="53" width="158" height="278" rx="12"/></a>
+<a class="hotspot" data-term="reset" href="#definition-reset" tabindex="0" role="button" aria-label="4. Reset" aria-controls="definition-reset" aria-expanded="false"><rect class="hit-area" x="557" y="53" width="158" height="278" rx="12"/></a>
+<a class="hotspot" data-term="next" href="#definition-next" tabindex="0" role="button" aria-label="5. Next run" aria-controls="definition-next" aria-expanded="false"><rect class="hit-area" x="743" y="53" width="158" height="278" rx="12"/></a>
+<a class="hotspot" data-term="pitfalls" href="#definition-pitfalls" tabindex="0" role="button" aria-label="Two ways a reset can fall short" aria-controls="definition-pitfalls" aria-expanded="false"><rect class="hit-area" x="6" y="342" width="888" height="78" rx="12"/></a>
+</svg></div>
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">Close &times;</button>
+<article class="definition" id="definition-init" data-definition="init" aria-labelledby="heading-init"><h2 id="heading-init">1 · Initialize</h2><p>Initialization sets up everything the run needs before the first time step.</p><p>That typically means placing the robot, setting its initial velocity, and choosing initial joint angles. It also means preparing the controller and obtaining valid initial observations.</p><h3>Settling</h3><p>A robot that starts with its wheels sunk into the floor may hop or lurch as the simulator pushes them out. We decide whether that settling belongs to initialization or to the measured experiment.</p></article>
+<article class="definition" id="definition-step" data-definition="step" aria-labelledby="heading-step"><h2 id="heading-step">2 · Step, repeats</h2><p>At each step, the physics engine uses the robot parameters, current state, and applied inputs to compute an updated state.</p><p>The run repeats this step for every time step.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#time-steps" target="_top">Read Time Steps</a></p></article>
+<article class="definition" id="definition-pause" data-definition="pause" aria-labelledby="heading-pause"><h2 id="heading-pause">3 · Pause and resume</h2><p>A pause usually stops simulated time and keeps the current state. The run can then continue from that point.</p><p>Software that uses wall-clock deadlines must agree with the simulator on one clock, also during pauses and resets.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html#rendering-and-time" target="_top">Read Rendering and Time</a></p></article>
+<article class="definition" id="definition-reset" data-definition="reset" aria-labelledby="heading-reset"><h2 id="heading-reset">4 · Reset</h2><p>A reset establishes a starting condition for another run. Here it means restoring the physical state, controller memory, sensor schedules, clock, and pending messages.</p><p>If we use randomness, we also record how its generator is initialized.</p><h3>Outside the physics engine</h3><p>A controller may remember earlier measurements and its own last command. A communication interface may hold messages awaiting delivery.</p></article>
+<article class="definition" id="definition-pitfalls" data-definition="pitfalls" aria-labelledby="heading-pitfalls"><h2 id="heading-pitfalls">Two ways a reset can fall short</h2><p>Restoring the robot's pose while leaving it moving is not the same initial condition.</p><p>Nor is restoring the physics while an external controller continues sending commands from the previous run.</p></article>
+<article class="definition" id="definition-next" data-definition="next" aria-labelledby="heading-next"><h2 id="heading-next">5 · Next run</h2><p>The next run begins from the starting condition the reset established.</p><p>To repeat an experiment from the same starting condition, we restore state outside the physics engine too.</p></article>
+</section>
+</div>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const panel = root.querySelector('.explanations');
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  let selected = '';
+  let preview = '';
+  let hovered = '';
+  let focused = '';
+  root.classList.add('is-enhanced');
+  function render() {
+    const active = selected || preview;
+    definitions.forEach(item => { item.hidden = item.dataset.definition !== active; });
+    panel.hidden = !active;
+    clear.hidden = !active;
+    const source = hovered || focused || selected;
+    const sourceItem = hotspots.find(item => item.dataset.term === source);
+    const sourceModules = (sourceItem?.dataset.modules || '').split(' ').filter(Boolean);
+    hotspots.forEach(item => {
+      const matches = item.dataset.term === active;
+      const linked = item.hasAttribute('data-modules');
+      const related = linked && item.dataset.modules.split(' ').some(module => sourceModules.includes(module));
+      item.classList.toggle('is-active', linked ? item.dataset.term === source : matches);
+      item.classList.toggle('is-related', related);
+      // Only the term whose explanation is displayed is expanded.
+      item.setAttribute('aria-expanded', String(matches));
+    });
+  }
+  function select(term) {
+    selected = term; preview = ''; render();
+    announcement.textContent = definitions.find(item => item.dataset.definition === term).querySelector('h2').textContent + ' selected.';
+  }
+  function reset() { selected = ''; preview = ''; hovered = ''; focused = ''; render(); }
+  hotspots.forEach(item => {
+    item.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hovered = item.dataset.term;
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('pointerleave', () => {
+      if (hovered === item.dataset.term) hovered = '';
+      render();
+    });
+    item.addEventListener('focus', () => {
+      focused = item.dataset.term; hovered = '';
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('blur', () => {
+      if (focused === item.dataset.term) focused = '';
+      render();
+    });
+    item.addEventListener('click', event => { event.preventDefault(); select(item.dataset.term); });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  render();
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    const reportHeight = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    document.documentElement.classList.add('is-embedded');
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

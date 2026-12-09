@@ -1,0 +1,15 @@
+Microduck meshes
+
+The OBJ and MTL files in this folder are the geometry of the Microduck robot,
+copyright Pollen Robotics, licensed under the Apache License, Version 2.0
+(see LICENSE in this folder).
+
+Upstream: https://github.com/pollen-robotics/microduck
+
+Changes: these files were converted from the Pollen Robotics Microduck USD
+asset in Isaac Sim 6.2 (Isaac/IsaacLab/Robots/PollenRobotics/MicroDuck/microduck_walk.usd).
+Each mesh was written as a Wavefront OBJ file, with a placeholder gray MTL file,
+in the frame of the rigid body it belongs to. No other changes were made.
+
+This notice does not grant any right to use the Pollen Robotics, Microduck or
+Hugging Face names or logos.

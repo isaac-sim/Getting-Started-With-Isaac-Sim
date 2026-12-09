@@ -1,0 +1,224 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From synthetic data to a perception model</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: hidden;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { position: relative; max-width: 1380px; margin: auto; padding: 8px; }
+.instructions { margin: 0 0 12px; color: var(--diagram-muted); font-size: 14px; line-height: 1.5; }
+.flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); column-gap: 22px; row-gap: 10px; }
+.group { grid-row: 1; font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--diagram-accent-text); border-bottom: 3px solid var(--diagram-accent); padding-bottom: 4px; }
+.g-collect { grid-column: 1 / 3; }
+.g-train { grid-column: 3 / 5; }
+.g-deploy { grid-column: 5; }
+.card { position: relative; grid-row: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 8px 10px; background: var(--diagram-surface); border: 2px solid var(--diagram-border); border-radius: 10px; color: var(--diagram-text); text-decoration: none; cursor: pointer; outline: none; }
+.card img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; border: 1px solid var(--diagram-border); background: var(--diagram-bg); }
+.card .num { position: absolute; top: 14px; left: 14px; width: 24px; height: 24px; border-radius: 50%; background: var(--diagram-bg); border: 2px solid var(--diagram-accent-text); color: var(--diagram-accent-text); font: 700 13px/20px var(--diagram-font); text-align: center; }
+.ctitle { font-size: 14px; font-weight: 700; line-height: 1.3; }
+.csub { font-size: 12.5px; line-height: 1.35; color: var(--diagram-muted); }
+.card:not(:last-of-type)::after { content: ""; position: absolute; right: -17px; top: 34%; width: 11px; height: 11px; border-top: 3px solid var(--diagram-line); border-right: 3px solid var(--diagram-line); transform: rotate(45deg); }
+.card.is-active, .card:hover { border-color: var(--diagram-accent-text); background: var(--diagram-tint); }
+.card:focus-visible { border-color: var(--diagram-accent-text); border-style: dashed; }
+.explanations { padding: 10px 4px 0; }
+#empty-prompt { display: none; }
+.definition { padding: 0 0 8px; max-width: 900px; }
+.definition h2 { font-size: 18px; line-height: 1.25; margin: 0 0 6px; padding-right: 90px; }
+.definition p { font-size: 15px; line-height: 1.55; margin: 0 0 10px; }
+.definition a { color: var(--diagram-accent-text); }
+html .is-enhanced .explanations { padding: 0; }
+html .is-enhanced .definition { position: absolute; z-index: 5; width: min(420px, calc(100% - 16px)); margin: 0; padding: 12px 14px 4px; background: var(--diagram-bg); border: 2px solid var(--diagram-accent-text); border-radius: 10px; box-shadow: 0 6px 18px rgb(0 0 0 / .25); }
+html .is-enhanced .definition[hidden] { display: none; }
+.is-enhanced .definition:focus-visible { outline: 3px solid var(--diagram-accent); outline-offset: 2px; }
+#clear-selection { position: absolute; right: 8px; top: 8px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 4px 9px; cursor: pointer; font: inherit; font-size: 13px; }
+#clear-selection:focus-visible { outline: 2px solid var(--diagram-accent); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 760px) {
+  .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; row-gap: 12px; }
+  .group { display: none; }
+  .card { grid-row: auto; }
+  .card::after { display: none; }
+}
+@media (max-width: 400px) { .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media print { .instructions, #clear-selection { display: none; } .definition { display: block !important; position: static !important; box-shadow: none !important; } }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="flow" role="group" aria-labelledby="diagram-title diagram-desc">
+<span id="diagram-title" class="sr-only">From synthetic data to a perception model</span>
+<span id="diagram-desc" class="sr-only">Five steps in order: render a randomized scene, label every frame, train a detector, test it on held-out and shifted frames, then run it in the ball game.</span>
+<div class="group g-collect">Collect synthetic data</div>
+<div class="group g-train">Train and test</div>
+<div class="group g-deploy">Deploy</div>
+<a class="hotspot card" data-term="render" href="#definition-render" tabindex="0" role="button" aria-label="1. Render with randomization" aria-controls="definition-render" aria-expanded="false"><span class="num">1</span><img src="../../_images/03b-randomized-contact-sheet.jpg" alt="A grid of head-camera frames from the playroom, each with a different floor, lighting and set of toys, and orange boxes on the balls" loading="lazy"><span class="ctitle">Render with randomization</span><span class="csub">Random floors, lights and toys</span></a>
+<a class="hotspot card" data-term="label" href="#definition-label" tabindex="0" role="button" aria-label="2. Label every frame" aria-controls="definition-label" aria-expanded="false"><span class="num">2</span><img src="../../_images/02a-labeled-frame.jpg" alt="A head-camera frame with an orange box on the ball and a blue box on the person's legs" loading="lazy"><span class="ctitle">Label every frame</span><span class="csub">Boxes on the ball and the person</span></a>
+<a class="hotspot card" data-term="train" href="#definition-train" tabindex="0" role="button" aria-label="3. Train a detector" aria-controls="definition-train" aria-expanded="false"><span class="num">3</span><img src="../../_images/05-training-curves-randomized-vs-fixed.png" alt="Two training curves, one for each of the two detectors, falling as training goes on" loading="lazy"><span class="ctitle">Train a detector</span><span class="csub">Learn from the labeled frames</span></a>
+<a class="hotspot card" data-term="test" href="#definition-test" tabindex="0" role="button" aria-label="4. Test on new frames" aria-controls="definition-test" aria-expanded="false"><span class="num">4</span><img src="../../_images/06a-shifted-grid.jpg" alt="A grid of dim test frames with detector boxes drawn on the balls and people" loading="lazy"><span class="ctitle">Test on new frames</span><span class="csub">Held-out and shifted sets</span></a>
+<a class="hotspot card" data-term="play" href="#definition-play" tabindex="0" role="button" aria-label="5. Run the ball game" aria-controls="definition-play" aria-expanded="false"><span class="num">5</span><img src="../../_images/07a-estimates-vs-truth.jpg" alt="A plot comparing floor positions estimated from the detector's boxes with the true positions" loading="lazy"><span class="ctitle">Run the ball game</span><span class="csub">Camera in place of ground truth</span></a>
+</div>
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">Close ×</button>
+<p id="empty-prompt"></p>
+<article class="definition" id="definition-render" data-definition="render" aria-labelledby="heading-render"><h2 id="heading-render">1 · Render with randomization</h2><p>Replicator renders the playroom through the duck's head camera. Each frame gets a different floor, light, set of toys and camera height.</p><p>The real room will not look like one fixed scene, so the data shouldn't either.</p><p><a href="../../generating-synthetic-data-for-perception-in-isaac-sim/03-closing-the-gap-with-randomization.html" target="_top">Open the lesson: Closing the Gap With Randomization</a></p></article>
+<article class="definition" id="definition-label" data-definition="label" aria-labelledby="heading-label"><h2 id="heading-label">2 · Label every frame</h2><p>Each frame gets a box for every ball and person. Replicator writes the boxes from the labels already on the objects in the scene.</p><p>Nobody draws a box by hand, so a dataset can grow as fast as we can render it.</p><p><a href="../../generating-synthetic-data-for-perception-in-isaac-sim/02-your-first-dataset-of-the-ball.html" target="_top">Open the lesson: Your First Dataset of the Ball</a></p></article>
+<article class="definition" id="definition-train" data-definition="train" aria-labelledby="heading-train"><h2 id="heading-train">3 · Train a detector</h2><p>We start from a pretrained detector and keep training it on the labeled frames.</p><p>The two detectors we compare differ only in their lighting, so any gap between them comes from the data.</p><p><a href="../../generating-synthetic-data-for-perception-in-isaac-sim/05-how-the-detector-was-trained.html" target="_top">Open the lesson: How the Detector Was Trained</a></p></article>
+<article class="definition" id="definition-test" data-definition="test" aria-labelledby="heading-test"><h2 id="heading-test">4 · Test on new frames</h2><p>We score the detector on held-out frames it never saw, and on shifted frames with conditions beyond its training.</p><p>A miss on the shifted set points to a gap in the data we can fix.</p><p><a href="../../generating-synthetic-data-for-perception-in-isaac-sim/06-testing-the-detector-and-tracing-its-mistakes.html" target="_top">Open the lesson: Testing the Detector and Tracing Its Mistakes</a></p></article>
+<article class="definition" id="definition-play" data-definition="play" aria-labelledby="heading-play"><h2 id="heading-play">5 · Run the ball game</h2><p>The detector's boxes become floor positions, and the ball game uses them in place of the simulator's ground truth.</p><p>The real duck has only its camera, so this is the version that can leave the simulator.</p><p><a href="../../generating-synthetic-data-for-perception-in-isaac-sim/07-from-detections-to-the-ball-game.html" target="_top">Open the lesson: From Detections to the Ball Game</a></p></article>
+</section>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  let reportHeight = () => {};
+  let selected = '', preview = '', hovered = '', focused = '';
+  root.classList.add('is-enhanced');
+  function render() {
+    const active = selected || preview;
+    definitions.forEach(item => { item.hidden = item.dataset.definition !== active; });
+    clear.hidden = !active;
+    const opened = definitions.find(item => !item.hidden);
+    if (opened) {
+      opened.append(clear);
+      place(opened, hotspots.find(item => item.dataset.term === active));
+    }
+    reportHeight();
+    const source = hovered || focused || selected;
+    hotspots.forEach(item => {
+      item.classList.toggle('is-active', item.dataset.term === source);
+      item.setAttribute('aria-expanded', String(item.dataset.term === selected));
+    });
+  }
+  function place(card, hotspot) {
+    const box = root.getBoundingClientRect();
+    const part = hotspot.getBoundingClientRect();
+    const left = Math.max(8, Math.min(part.left - box.left, box.width - card.offsetWidth - 8));
+    card.style.left = left + 'px';
+    card.style.top = (part.bottom - box.top + 6) + 'px';
+  }
+  function select(term) {
+    selected = term; preview = ''; render();
+    announcement.textContent = definitions.find(item => item.dataset.definition === term).querySelector('h2').textContent + ' selected.';
+  }
+  function reset() { selected = ''; preview = ''; hovered = ''; focused = ''; render(); }
+  hotspots.forEach(item => {
+    item.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hovered = item.dataset.term; if (!selected) preview = hovered; render();
+    });
+    item.addEventListener('pointerleave', () => {
+      if (hovered === item.dataset.term) hovered = '';
+      if (!selected) preview = '';
+      render();
+    });
+    item.addEventListener('focus', () => { focused = item.dataset.term; hovered = ''; if (!selected) preview = focused; render(); });
+    item.addEventListener('blur', () => {
+      if (focused === item.dataset.term) focused = '';
+      if (!selected) preview = '';
+      render();
+    });
+    item.addEventListener('click', event => { event.preventDefault(); select(item.dataset.term); });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  document.addEventListener('click', event => {
+    if (selected && !event.target.closest('.hotspot, .definition')) reset();
+  });
+  window.addEventListener('resize', () => { if (selected || preview) render(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  render();
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    reportHeight = () => {
+      let height = Math.ceil(root.getBoundingClientRect().height);
+      const open = definitions.find(item => !item.hidden);
+      if (open) height = Math.max(height, Math.ceil(open.offsetTop + open.offsetHeight + 8));
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,310 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anatomy of a robot simulator</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+  // ?mode=isaac names the Isaac Sim piece behind each component (used by Fundamentals 05).
+  if (new URLSearchParams(location.search).get('mode') === 'isaac') document.documentElement.dataset.mode = 'isaac';
+})();
+</script>
+<style>
+/* Use the same theme stylesheet, font faces, and tokens as the Sphinx page.
+   Local fallbacks also make this file usable outside a built course. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1380px; margin: auto; padding: 8px; }
+.instructions { margin: 0 0 16px; color: var(--diagram-muted); font-size: 14px; line-height: 1.5; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.diagram { min-width: 0; }
+.explorer { display: grid; grid-template-columns: minmax(200px, 30%) minmax(0, 1fr); gap: 28px; align-items: start; border-top: 1px solid var(--diagram-border); padding-top: 24px; }
+svg { display: block; width: 100%; height: auto; }
+.hotspot { cursor: pointer; outline: none; }
+.hotspot rect { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot .hit-flow { fill: none; stroke: transparent; stroke-width: 22; }
+.hotspot.is-active rect { fill: var(--diagram-accent); fill-opacity: .14; stroke: var(--diagram-accent-text); }
+.hotspot.is-active .hit-flow { stroke: var(--diagram-accent); stroke-opacity: .4; }
+.hotspot:focus-visible rect, .hotspot:focus-visible .hit-flow { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.terms { min-width: 0; }
+.terms h2 { font-size: 16px; margin: 0 0 10px; font-weight: 700; }
+.terms ol { margin: 0; padding-left: 28px; }
+.terms li { padding-left: 3px; border-bottom: 1px solid var(--diagram-border); }
+.terms li::marker { color: var(--diagram-muted); font-size: 14px; font-weight: 700; }
+.terms li:has([aria-current="true"])::marker { color: var(--diagram-accent-text); }
+.term-choice { display: flex; align-items: center; min-height: 44px; padding: 10px 8px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--diagram-text); text-decoration: none; }
+.term-choice:hover { background: var(--diagram-surface); }
+.term-choice:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.term-choice[aria-current="true"] { color: var(--diagram-accent-text); background: var(--diagram-tint); box-shadow: inset 3px 0 var(--diagram-accent); }
+.explanations { min-width: 0; border-left: 1px solid var(--diagram-border); padding-left: 28px; }
+.definition { padding: 0 0 16px; }
+.definition h2 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; }
+.definition p, #empty-prompt { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+.definition h3 { font-size: 14px; margin: 20px 0 6px; }
+.definition .eyebrow { color: var(--diagram-muted); font-size: 13px; margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 539px) {
+  .layout { gap: 16px; }
+  .explorer { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 16px; }
+  .explanations { border-left: 0; padding-left: 0; border-top: 1px solid var(--diagram-border); padding-top: 20px; }
+}
+@media print {
+  .instructions, .terms, #empty-prompt { display: none; }
+  .explorer { display: block; }
+  .explanations { border: 0; padding: 0; }
+  .definition { display: block !important; break-inside: avoid; }
+}
+/* Show the selected explanation without a term index. */
+.explanations { border-left: 0; padding: 18px 0 0; border-top: 1px solid var(--diagram-border); position: relative; }
+.definition { padding: 0; max-width: 900px; }
+.definition h2 { padding-right: 90px; }
+.definition p { margin-bottom: 10px; }
+.definition h3 { margin-top: 12px; }
+#empty-prompt { margin: 0; color: var(--diagram-muted); }
+#clear-selection { position: absolute; right: 0; top: 16px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+#clear-selection:focus-visible { outline: 2px solid var(--diagram-accent); }
+.hotspot { text-decoration: none; }
+.hotspot .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot.is-active .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); }
+.hotspot:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+/* Linked module/diagram highlighting is independent of the pinned explanation. */
+.hotspot.is-related .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); stroke-width: 3; }
+.diagram-note { font-size: 12px; color: var(--diagram-muted); line-height: 1.5; margin: 10px 0 0; }
+@media print { #clear-selection { display: none; } }
+
+
+.diagram { overflow-x: auto; padding: 3px; }
+.diagram svg { min-width: 640px; }
+.diagram-label { fill: var(--diagram-text); font: 600 23px var(--diagram-font); }
+.diagram-small { fill: var(--diagram-muted); font: 18px var(--diagram-font); }
+.diagram-key { fill: var(--diagram-accent-text); font: 600 18px var(--diagram-font); }
+.art { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ink { fill: none; stroke: var(--diagram-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.signal { fill: none; stroke: var(--diagram-accent-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow); }
+.return { stroke-dasharray: 7 5; }
+.purple { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; stroke-width: 2; }
+.orange { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; stroke-width: 2; }
+.stage { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; }
+/* ?mode=isaac: the same file and cards, with each component named as it appears in Isaac Sim.
+   Elements marked data-only belong to one mode. The script removes the other mode's. */
+html:not([data-mode="isaac"]) [data-only="isaac"], html[data-mode="isaac"] [data-only="generic"] { display: none; }
+.isaac-name { fill: var(--diagram-text); font: 700 19px var(--diagram-font); }
+.isaac-generic { fill: var(--diagram-muted); font: 600 14px var(--diagram-font); }
+.isaac-name { font-size: 18px; }
+/* Fit the roughly 625 px article column without a sideways scroll bar. */
+html[data-mode="isaac"] .diagram svg { min-width: 600px; }
+/* The "html" prefixes beat the reserved-space rules in diagram-layout.css.
+   Both modes show each card as a popover under its part, so the frame does not reserve blank space.
+   Without JavaScript the cards stay in the page as a plain list. */
+main { position: relative; }
+.explanations { position: static; border-top: 0; padding: 8px 4px 0; }
+.definition h2 { font-size: 18px; margin: 0 0 4px; padding-right: 90px; }
+html .is-enhanced .explanations { display: block; padding: 0; }
+html .is-enhanced #empty-prompt { display: none; }
+html .is-enhanced .definition { position: absolute; z-index: 5; width: min(440px, calc(100% - 16px)); margin: 0; padding: 12px 14px 4px; background: var(--diagram-bg); border: 2px solid var(--diagram-accent-text); border-radius: 10px; box-shadow: 0 6px 18px rgb(0 0 0 / .22); }
+html .is-enhanced .definition[hidden] { display: none; }
+.definition a { color: var(--diagram-accent-text); }
+.is-enhanced .definition:focus-visible { outline: 3px solid var(--diagram-accent); outline-offset: 2px; }
+#clear-selection { right: 8px; top: 8px; padding: 4px 9px; }
+.hotspot:hover .hit-area { stroke: var(--diagram-accent-text); stroke-opacity: .55; }
+.definition .isaac-lead { color: var(--diagram-accent-text); font-size: 17px; font-weight: 700; margin-bottom: 8px; }
+
+</style>
+<link rel="stylesheet" href="diagram-layout.css">
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="layout">
+<div class="diagram"><svg data-only="generic" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" role="group" aria-labelledby="diagram-title diagram-desc"><title id="diagram-title">Anatomy of a robot simulator</title><desc id="diagram-desc">Robot software sends commands to the simulator’s software interfaces and receives measurements back. Inside, physics, scene description, renderer, and sensor models exchange state, coordinated by the execution system.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs><rect x="240" y="12" width="650" height="416" rx="16" fill="none" stroke="var(--diagram-line)" stroke-width="2" stroke-dasharray="8 6"/><text x="260" y="40" class="diagram-key">Robot simulator</text><rect class="purple" x="10" y="150" width="130" height="190" rx="10"/><text x="75.0" y="243.0" class="diagram-label" text-anchor="middle">Robot</text><text x="75.0" y="267.0" class="diagram-small" text-anchor="middle">software</text><a class="hotspot" data-term="software" href="#definition-software" tabindex="0" role="button" aria-label="Robot software" aria-controls="definition-software" aria-expanded="false"><rect class="hit-area" x="6" y="146" width="138" height="198" rx="12"/></a><rect class="stage" x="430" y="56" width="420" height="52" rx="10"/><text x="640.0" y="89.0" class="diagram-label" text-anchor="middle">Execution system</text><a class="hotspot" data-term="execution" href="#definition-execution" tabindex="0" role="button" aria-label="Execution system" aria-controls="definition-execution" aria-expanded="false"><rect class="hit-area" x="426" y="52" width="428" height="60" rx="12"/></a><rect class="art" x="240" y="150" width="130" height="190" rx="10"/><text x="305.0" y="243.0" class="diagram-label" text-anchor="middle">Software</text><text x="305.0" y="267.0" class="diagram-small" text-anchor="middle">interfaces</text><a class="hotspot" data-term="interfaces" href="#definition-interfaces" tabindex="0" role="button" aria-label="Software interfaces" aria-controls="definition-interfaces" aria-expanded="false"><rect class="hit-area" x="236" y="146" width="138" height="198" rx="12"/></a><rect class="art" x="430" y="140" width="120" height="90" rx="10"/><text x="490.0" y="183.0" class="diagram-label" text-anchor="middle">Physics</text><text x="490.0" y="207.0" class="diagram-small" text-anchor="middle">engine</text><a class="hotspot" data-term="physics" href="#definition-physics" tabindex="0" role="button" aria-label="Physics engine" aria-controls="definition-physics" aria-expanded="false"><rect class="hit-area" x="426" y="136" width="128" height="98" rx="12"/></a><rect class="art" x="580" y="140" width="120" height="90" rx="10"/><text x="640.0" y="183.0" class="diagram-label" text-anchor="middle">Scene</text><text x="640.0" y="207.0" class="diagram-small" text-anchor="middle">description</text><a class="hotspot" data-term="scene" href="#definition-scene" tabindex="0" role="button" aria-label="Scene description" aria-controls="definition-scene" aria-expanded="false"><rect class="hit-area" x="576" y="136" width="128" height="98" rx="12"/></a><rect class="art" x="730" y="140" width="120" height="90" rx="10"/><text x="790.0" y="192.0" class="diagram-label" text-anchor="middle">Renderer</text><a class="hotspot" data-term="renderer" href="#definition-renderer" tabindex="0" role="button" aria-label="Renderer" aria-controls="definition-renderer" aria-expanded="false"><rect class="hit-area" x="726" y="136" width="128" height="98" rx="12"/></a><rect class="art" x="430" y="290" width="420" height="60" rx="10"/><text x="640.0" y="327.0" class="diagram-label" text-anchor="middle">Sensor models</text><a class="hotspot" data-term="sensors" href="#definition-sensors" tabindex="0" role="button" aria-label="Sensor models" aria-controls="definition-sensors" aria-expanded="false"><rect class="hit-area" x="426" y="286" width="428" height="68" rx="12"/></a><path class="flow" d="M140 205H240"/><path class="flow" d="M240 285H140"/><path class="flow" d="M370 185H430"/><path class="flow" d="M430 320H370"/><path class="flow" d="M580 185H550"/><path class="flow" d="M700 185H730"/><path class="flow" d="M490 230V290"/><path class="flow" d="M790 230V290"/><text x="190" y="193" class="diagram-small" text-anchor="middle" style="font-size:14px">commands</text><text x="190" y="310" class="diagram-small" text-anchor="middle" style="font-size:14px">measurements</text><text x="640" y="395" class="diagram-small" text-anchor="middle">Time advances one step at a time.</text></svg><svg data-only="isaac" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" role="group" aria-labelledby="diagram-title-isaac diagram-desc-isaac"><title id="diagram-title-isaac">Anatomy of a robot simulator, as it appears in Isaac Sim</title><desc id="diagram-desc-isaac">Robot software sends commands to Isaac Sim’s software interfaces (Python scripting, OmniGraph, the ROS 2 bridge) and receives measurements back. Inside Isaac Sim, the PhysX physics engine, the OpenUSD stage, and the RTX renderer exchange state. Sensor models (cameras, RTX lidar, RTX radar, IMU) sit below them, and the simulation loop coordinates everything.</desc><defs><marker id="arrow-isaac" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs><rect x="210" y="12" width="680" height="416" rx="16" fill="none" stroke="var(--diagram-line)" stroke-width="2" stroke-dasharray="8 6"/><text x="230" y="40" class="diagram-key">Robot simulator: Isaac Sim</text><rect class="purple" x="10" y="150" width="100" height="190" rx="10"/><text x="60" y="243" class="diagram-label" text-anchor="middle">Robot</text><text x="60" y="267" class="diagram-small" text-anchor="middle">software</text><a class="hotspot" data-term="software" href="#definition-isaac-software" tabindex="0" role="button" aria-label="Robot software" aria-controls="definition-isaac-software" aria-expanded="false"><rect class="hit-area" x="6" y="146" width="108" height="198" rx="12"/></a><rect class="stage" x="400" y="56" width="450" height="64" rx="10"/><text x="625" y="80" class="isaac-generic" text-anchor="middle">Execution system</text><text x="625" y="106" class="isaac-name" text-anchor="middle">Simulation loop</text><a class="hotspot" data-term="execution" href="#definition-isaac-execution" tabindex="0" role="button" aria-label="Execution system: simulation loop" aria-controls="definition-isaac-execution" aria-expanded="false"><rect class="hit-area" x="396" y="52" width="458" height="72" rx="12"/></a><rect class="art" x="210" y="150" width="140" height="190" rx="10"/><text x="280" y="180" class="isaac-generic" text-anchor="middle">Software interfaces</text><text x="280" y="226" class="isaac-name" text-anchor="middle">Python</text><text x="280" y="254" class="isaac-name" text-anchor="middle">OmniGraph</text><text x="280" y="282" class="isaac-name" text-anchor="middle">ROS 2 bridge</text><a class="hotspot" data-term="interfaces" href="#definition-isaac-interfaces" tabindex="0" role="button" aria-label="Software interfaces: Python scripting, OmniGraph, ROS 2 bridge" aria-controls="definition-isaac-interfaces" aria-expanded="false"><rect class="hit-area" x="206" y="146" width="148" height="198" rx="12"/></a><rect class="art" x="400" y="146" width="130" height="100" rx="10"/><text x="465" y="182" class="isaac-generic" text-anchor="middle">Physics engine</text><text x="465" y="220" class="isaac-name" text-anchor="middle">PhysX</text><a class="hotspot" data-term="physics" href="#definition-isaac-physics" tabindex="0" role="button" aria-label="Physics engine: PhysX" aria-controls="definition-isaac-physics" aria-expanded="false"><rect class="hit-area" x="396" y="142" width="138" height="108" rx="12"/></a><rect class="art" x="560" y="146" width="130" height="100" rx="10"/><text x="625" y="182" class="isaac-generic" text-anchor="middle">Scene description</text><text x="625" y="208" class="isaac-name" text-anchor="middle">OpenUSD</text><text x="625" y="232" class="isaac-name" text-anchor="middle">stage</text><a class="hotspot" data-term="scene" href="#definition-isaac-scene" tabindex="0" role="button" aria-label="Scene description: OpenUSD stage" aria-controls="definition-isaac-scene" aria-expanded="false"><rect class="hit-area" x="556" y="142" width="138" height="108" rx="12"/></a><rect class="art" x="720" y="146" width="130" height="100" rx="10"/><text x="785" y="182" class="isaac-generic" text-anchor="middle">Renderer</text><text x="785" y="208" class="isaac-name" text-anchor="middle">RTX</text><text x="785" y="232" class="isaac-name" text-anchor="middle">renderer</text><a class="hotspot" data-term="renderer" href="#definition-isaac-renderer" tabindex="0" role="button" aria-label="Renderer: RTX renderer" aria-controls="definition-isaac-renderer" aria-expanded="false"><rect class="hit-area" x="716" y="142" width="138" height="108" rx="12"/></a><rect class="art" x="400" y="290" width="450" height="64" rx="10"/><text x="625" y="314" class="isaac-generic" text-anchor="middle">Sensor models</text><text x="625" y="340" class="isaac-name" text-anchor="middle">Cameras, RTX lidar, RTX radar, IMU</text><a class="hotspot" data-term="sensors" href="#definition-isaac-sensors" tabindex="0" role="button" aria-label="Sensor models: cameras, RTX lidar, RTX radar, IMU" aria-controls="definition-isaac-sensors" aria-expanded="false"><rect class="hit-area" x="396" y="286" width="458" height="72" rx="12"/></a><path class="flow" d="M110 205H210" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M210 285H110" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M350 196H400" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M400 322H350" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M560 196H530" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M690 196H720" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M465 246V290" style="marker-end:url(#arrow-isaac)"/><path class="flow" d="M785 246V290" style="marker-end:url(#arrow-isaac)"/><text x="160" y="193" class="diagram-small" text-anchor="middle" style="font-size:14px">commands</text><text x="160" y="310" class="diagram-small" text-anchor="middle" style="font-size:14px">measurements</text><text x="625" y="395" class="diagram-small" text-anchor="middle">Time advances one step at a time.</text></svg></div>
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">Close ×</button>
+<p id="empty-prompt"></p>
+<article class="definition" data-only="generic" id="definition-software" data-definition="software" aria-labelledby="heading-software"><h2 id="heading-software">Robot software</h2><p>Decision-making software that receives information and chooses actions. In this course it runs as a separate program and connects through the software interfaces.</p><h3>For example</h3><p>A controller reads a camera image, decides the robot should stop, and sends a zero-speed command.</p><p><a href="../../robot-simulation-fundamentals/05-isaac-sim-in-the-picture.html#where-everything-lives" target="_top">See where this connects in Isaac Sim</a></p></article>
+<article class="definition" data-only="generic" id="definition-interfaces" data-definition="interfaces" aria-labelledby="heading-interfaces"><h2 id="heading-interfaces">Software interfaces</h2><p>How programs connect to the simulator while it runs. Robot software sends commands and reads measurements and other results through them.</p><h3>For example</h3><p>Motion commands arrive here, and camera images and joint readings leave here.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html" target="_top">Explore connecting robot software</a></p></article>
+<article class="definition" data-only="generic" id="definition-execution" data-definition="execution" aria-labelledby="heading-execution"><h2 id="heading-execution">Execution system</h2><p>Coordinates updates and advances the simulation. It decides what runs, in what order, and how far simulated time moves each step.</p><h3>For example</h3><p>Each step it lets physics move the robot, then updates the camera, then lets the controller respond.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html" target="_top">Explore simulated time</a></p></article>
+<article class="definition" data-only="generic" id="definition-physics" data-definition="physics" aria-labelledby="heading-physics"><h2 id="heading-physics">Physics engine</h2><p>Calculates motion and physical interactions under the chosen physical properties: forces, contact, joints, and joint drives.</p><h3>For example</h3><p>It works out how a robot’s joints move under their motors and whether the robot touches an obstacle.</p><p><a href="../../robot-simulation-fundamentals/02-simulating-behavior-and-time.html" target="_top">Explore physical behavior</a></p></article>
+<article class="definition" data-only="generic" id="definition-scene" data-definition="scene" aria-labelledby="heading-scene"><h2 id="heading-scene">Scene description</h2><p>Describes the objects in the world and their relationships: shapes, poses, and how parts connect. Physics and rendering both read from it.</p><h3>For example</h3><p>The robot, the floor, the objects around it, and the camera’s position on the link it’s mounted on.</p><p><a href="../../robot-simulation-fundamentals/01b-describing-a-simulated-world.html#describing-a-simulated-world" target="_top">Explore describing a simulated world</a></p></article>
+<article class="definition" data-only="generic" id="definition-renderer" data-definition="renderer" aria-labelledby="heading-renderer"><h2 id="heading-renderer">Renderer</h2><p>Produces images from a viewpoint using geometry, lighting, and surface appearance.</p><h3>For example</h3><p>Needed when a camera does the sensing. A test fed an object’s exact position may not need detailed lighting.</p><p><a href="../../robot-simulation-fundamentals/01-representing-a-simulated-world.html#choosing-fidelity" target="_top">Explore choosing fidelity</a></p></article>
+<article class="definition" data-only="generic" id="definition-sensors" data-definition="sensors" aria-labelledby="heading-sensors"><h2 id="heading-sensors">Sensor models</h2><p>Produce measurements such as a camera image or a tilt reading, including the limits and errors a real device would have.</p><h3>For example</h3><p>A camera produces an image of an obstacle. The software sees the image, never the obstacle itself.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html" target="_top">Explore observations</a></p></article>
+<article class="definition" id="definition-isaac-software" data-only="isaac" data-definition="software" aria-labelledby="heading-isaac-software"><h2 id="heading-isaac-software">Robot software</h2><p class="isaac-lead">Outside Isaac Sim</p><p>Decision-making software that runs as a separate program and connects through the software interfaces, for example over the ROS 2 bridge.</p><p><a href="../../software-in-the-loop-testing-in-isaac-sim/01-whats-in-the-loop.html" target="_top">Explore what is in the loop</a></p></article>
+<article class="definition" id="definition-isaac-interfaces" data-only="isaac" data-definition="interfaces" aria-labelledby="heading-isaac-interfaces"><h2 id="heading-isaac-interfaces">Software interfaces</h2><p class="isaac-lead">Python scripting, OmniGraph, ROS 2 bridge</p><p><strong>Python scripting</strong>, <strong>OmniGraph</strong> (a visual tool for connecting nodes into graphs that run with the simulation), the <strong>ROS 2 bridge</strong>, and other interfaces.</p><p><a href="../../software-in-the-loop-testing-in-isaac-sim/02-connecting-the-duck-to-ros-2.html" target="_top">Explore connecting the duck to ROS 2</a></p></article>
+<article class="definition" id="definition-isaac-execution" data-only="isaac" data-definition="execution" aria-labelledby="heading-isaac-execution"><h2 id="heading-isaac-execution">Execution system</h2><p class="isaac-lead">Simulation loop</p><p>The <strong>simulation loop</strong>, controlled through Play, Pause, and Stop in the app or corresponding Python functions. Stop ends a run; the next Play begins a new one.</p><p><a href="../../building-and-importing-robots-in-isaac-sim/01-getting-around-isaac-sim.html#press-play" target="_top">Explore the Isaac Sim interface</a></p></article>
+<article class="definition" id="definition-isaac-physics" data-only="isaac" data-definition="physics" aria-labelledby="heading-isaac-physics"><h2 id="heading-isaac-physics">Physics engine</h2><p class="isaac-lead">PhysX</p><p><strong>PhysX</strong> is the default; <strong>Newton</strong> is also available as an experimental backend. The engine simulates rigid bodies, collision shapes (colliders), articulated robots (articulations), and joint drives.</p><p><a href="../../building-and-importing-robots-in-isaac-sim/01-getting-around-isaac-sim.html#make-the-cube-a-rigid-body" target="_top">Explore prims and physics</a></p></article>
+<article class="definition" id="definition-isaac-scene" data-only="isaac" data-definition="scene" aria-labelledby="heading-isaac-scene"><h2 id="heading-isaac-scene">Scene description</h2><p class="isaac-lead">OpenUSD stage</p><p>An <strong>OpenUSD stage</strong>: the scene currently open in Isaac Sim. It contains a hierarchy of <strong>prims</strong> representing objects and parts, such as robot links and furniture. Robot and environment assets can be included by reference, linking to their files instead of copying them.</p><p><a href="../../building-and-importing-robots-in-isaac-sim/01-getting-around-isaac-sim.html#add-your-first-prim" target="_top">Explore the stage and prims</a></p></article>
+<article class="definition" id="definition-isaac-renderer" data-only="isaac" data-definition="renderer" aria-labelledby="heading-isaac-renderer"><h2 id="heading-isaac-renderer">Renderer</h2><p class="isaac-lead">RTX renderer</p><p>The <strong>RTX renderer</strong> uses ray tracing to produce images by simulating how light travels through the scene.</p></article>
+<article class="definition" id="definition-isaac-sensors" data-only="isaac" data-definition="sensors" aria-labelledby="heading-isaac-sensors"><h2 id="heading-isaac-sensors">Sensor models</h2><p class="isaac-lead">Cameras, RTX lidar, RTX radar, IMU</p><p>Cameras, RTX lidar (a laser range sensor), and RTX radar use rendering to generate readings. Physics-based sensors include the <strong>IMU</strong> (inertial measurement unit), which measures acceleration and rotation.</p><p><a href="../../building-and-importing-robots-in-isaac-sim/06-camera-and-imus.html" target="_top">Explore cameras and IMUs</a></p></article>
+</section>
+</div>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  // Keep only the chosen mode's markup, so the other mode's ids, links and cards do not exist.
+  const mode = document.documentElement.dataset.mode === 'isaac' ? 'isaac' : 'generic';
+  root.querySelectorAll('[data-only]').forEach(item => { if (item.dataset.only !== mode) item.remove(); });
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const emptyPrompt = document.getElementById('empty-prompt');
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  const isaac = mode === 'isaac';
+  let reportHeight = () => {};
+  let selected = '';
+  let preview = '';
+  let hovered = '';
+  let focused = '';
+  root.classList.add('is-enhanced');
+  function render() {
+    const active = selected || preview;
+    definitions.forEach(item => { item.hidden = item.dataset.definition !== active; });
+    emptyPrompt.hidden = Boolean(active);
+    clear.hidden = !active;
+    {
+      const opened = definitions.find(item => !item.hidden);
+      if (opened) { opened.append(clear); place(opened, hotspots.find(item => item.dataset.term === selected)); }
+      reportHeight();
+    }
+    const source = hovered || focused || selected;
+    const sourceItem = hotspots.find(item => item.dataset.term === source);
+    const sourceModules = (sourceItem?.dataset.modules || '').split(' ').filter(Boolean);
+    hotspots.forEach(item => {
+      const matches = item.dataset.term === active;
+      const linked = item.hasAttribute('data-modules');
+      const related = linked && item.dataset.modules.split(' ').some(module => sourceModules.includes(module));
+      item.classList.toggle('is-active', linked ? item.dataset.term === source : matches);
+      item.classList.toggle('is-related', related);
+      // Only the term whose explanation is displayed is expanded.
+      item.setAttribute('aria-expanded', String(matches));
+    });
+  }
+  function place(card, hotspot) {
+    // Open the card under its part, kept inside the frame's width.
+    const box = root.getBoundingClientRect();
+    const part = hotspot.getBoundingClientRect();
+    const left = Math.max(8, Math.min(part.left - box.left, box.width - card.offsetWidth - 8));
+    card.style.left = left + 'px';
+    card.style.top = (part.bottom - box.top + 6) + 'px';
+  }
+  function select(term) {
+    selected = term; preview = ''; render();
+    announcement.textContent = definitions.find(item => item.dataset.definition === term).querySelector('h2').textContent + ' selected.';
+  }
+  function reset() { selected = ''; preview = ''; hovered = ''; focused = ''; render(); }
+  hotspots.forEach(item => {
+    item.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hovered = item.dataset.term;
+      render();
+    });
+    item.addEventListener('pointerleave', () => {
+      if (hovered === item.dataset.term) hovered = '';
+      render();
+    });
+    item.addEventListener('focus', () => {
+      focused = item.dataset.term; hovered = '';
+      render();
+    });
+    item.addEventListener('blur', () => {
+      if (focused === item.dataset.term) focused = '';
+      render();
+    });
+    item.addEventListener('click', event => { event.preventDefault(); select(item.dataset.term); });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  // A click away from the parts and the card closes it, and a resize re-places it.
+  document.addEventListener('click', event => {
+    if (selected && !event.target.closest('.hotspot, .definition')) reset();
+  });
+  window.addEventListener('resize', () => { if (selected) render(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  render();
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    reportHeight = () => {
+      let height = Math.ceil(root.getBoundingClientRect().height);
+      // An open card floats over the page, so count it in the frame height.
+      const open = definitions.find(item => !item.hidden);
+      if (open) height = Math.max(height, Math.ceil(open.offsetTop + open.offsetHeight + 8));
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    new ResizeObserver(reportHeight).observe(root);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

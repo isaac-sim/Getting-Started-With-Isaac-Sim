@@ -1,0 +1,148 @@
+/*
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+.learning-path-diagram {
+    display: flex;
+    align-items: center;
+    margin: 1.5rem 0;
+    --path-line: #76b900;
+    --path-title: #426800;
+    --path-card-background: transparent;
+}
+
+.learning-path-root {
+    flex: 0 0 9rem;
+    padding: 1rem;
+    border: 2px solid var(--path-line);
+    border-radius: 0.75rem;
+    text-align: center;
+    font-weight: 700;
+    color: #111;
+    background: #76b900;
+}
+
+.learning-path-branches {
+    flex: 1;
+    list-style: none;
+    margin: 0 !important;
+    padding: 0 0 0 2rem !important;
+}
+
+.learning-path-branches li {
+    position: relative;
+    padding: 0.5rem 0 0.5rem 2rem;
+    margin: 0;
+}
+
+.learning-path-branches li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-left: 2px solid var(--path-line);
+}
+
+.learning-path-branches li:first-child::before { top: 50%; }
+.learning-path-branches li:last-child::before { bottom: 50%; }
+
+.learning-path-branches li::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 2rem;
+    border-top: 2px solid var(--path-line);
+}
+
+.learning-path-branches a {
+    display: block;
+    position: relative;
+    padding: 1rem;
+    border: 2px solid var(--path-line);
+    border-radius: 0.75rem;
+    color: var(--pst-color-text-base);
+    text-decoration: none;
+    background: var(--path-card-background);
+    border-left-width: 6px;
+}
+
+.learning-path-branches a strong {
+    color: var(--path-title);
+}
+
+.learning-path-branches a.learning-path-recommended {
+    color: #111;
+    background: #76b900;
+}
+
+.learning-path-branches a.learning-path-recommended strong {
+    color: inherit;
+}
+
+.learning-path-branches a:hover,
+.learning-path-branches a:focus-visible {
+    border-color: var(--path-title);
+    outline: 2px solid var(--path-title);
+    outline-offset: 3px;
+}
+
+.learning-path-branches::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 9rem;
+    width: 2rem;
+    border-top: 2px solid var(--path-line);
+}
+
+.learning-path-diagram { position: relative; }
+
+@media (max-width: 575.98px) {
+    .learning-path-diagram { flex-direction: column; align-items: stretch; }
+    .learning-path-root { flex-basis: auto; }
+    .learning-path-branches { padding-left: 0 !important; padding-top: 1rem !important; }
+    .learning-path-branches::before { display: none; }
+}
+
+html[data-theme="dark"] .learning-path-diagram {
+    --path-title: #a3e635;
+}
+
+/* Microduck front page: demo video placeholders (remove when real clips land) */
+.demo-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 9;
+    margin: 1rem 0;
+    padding: 1rem;
+    border: 2px dashed #76b900;
+    border-radius: 0.75rem;
+    text-align: center;
+    color: var(--pst-color-text-muted);
+    background: rgba(118, 185, 0, 0.06);
+}
+.demo-placeholder strong { color: var(--pst-color-text-base); }
+.demo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+    margin: 1rem 0 1.5rem;
+}
+.demo-grid .demo-placeholder { margin: 0; aspect-ratio: 4 / 3; font-size: 0.9rem; }

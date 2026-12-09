@@ -1,0 +1,675 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Poses and frames in 3D: a camera mounted on a robot arm</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* Poses and frames for "Poses, Frames, and Units", three.js (3D) version of
+   poses-frames.html. Same base, links, theme tokens and iframe contract; the
+   arm has a rotary base and the camera is mounted rotated, so it is not the 2D scene.
+   three.js r180 is vendored under ./vendor/three (MIT, see LICENSE there) and
+   loaded through an import map, so the page works offline with no build step.
+   The scene graph is the frame chain: world -> base -> pan -> links -> ee -> camera.
+   The page reports its content height to the Sphinx bridge and never scrolls.
+   Plain wheel scrolls the page; Ctrl/Cmd + wheel or pinch zooms the view. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  --diagram-mono: var(--pst-font-family-monospace, RobotoMono, Menlo, Consolas, monospace);
+  --axis-x: #e0393e;
+  --axis-y: #2e9e3e;
+  --axis-z: #2f6fe4;
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  --axis-x: #ff5a5f;
+  --axis-y: #4cc35c;
+  --axis-z: #5b8fff;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { overflow-y: hidden; }
+body { margin: 0; }
+main { position: relative; max-width: 1380px; margin: auto; padding: 4px; }
+
+/* 3D view. The canvas fills .view; frame labels are HTML laid over it. */
+.view { position: relative; width: 100%; height: clamp(280px, 52vw, 480px); border: 1px solid var(--diagram-border); border-radius: 8px; overflow: hidden; background: var(--diagram-bg); }
+.view:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.view canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+.view canvas:active { cursor: grabbing; }
+.labels { position: absolute; inset: 0; pointer-events: none; }
+.flabel { position: absolute; left: 0; top: 0; white-space: nowrap; font: 600 14px var(--diagram-font); color: var(--diagram-text);
+  text-shadow: 0 0 3px var(--diagram-bg), 0 0 3px var(--diagram-bg), 0 0 4px var(--diagram-bg); will-change: transform; }
+.flabel.camera { color: var(--diagram-accent-text); }
+.flabel.axis { font: 700 14px var(--diagram-font); }
+.flabel.ax-x { color: var(--axis-x); } .flabel.ax-y { color: var(--axis-y); } .flabel.ax-z { color: var(--axis-z); }
+.flabel.scale { font: 12px var(--diagram-font); color: var(--diagram-muted); }
+.flabel[hidden] { display: none; }
+@media (max-width: 520px) { .wf { display: none; } .flabel { font-size: 13px; } }
+.view-tools { position: absolute; right: 8px; top: 8px; display: flex; gap: 6px; }
+.view-tools button { font-size: 12px; padding: 3px 9px; background: color-mix(in srgb, var(--diagram-surface) 88%, transparent); }
+.view-hint { position: absolute; left: 8px; top: 8px; right: 110px; font-size: 12px; color: var(--diagram-muted); pointer-events: none;
+  text-shadow: 0 0 3px var(--diagram-bg), 0 0 3px var(--diagram-bg); }
+.no-webgl { padding: 24px; font-size: 14px; color: var(--diagram-muted); }
+
+.key { display: flex; flex-wrap: wrap; gap: 2px 16px; font-size: 13px; line-height: 1.4; color: var(--diagram-muted); margin: 6px 0 0; }
+.key b.x { color: var(--axis-x); } .key b.y { color: var(--axis-y); } .key b.z { color: var(--axis-z); }
+
+/* Controls */
+.controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; margin: 8px 0 4px; }
+@media (min-width: 640px) { .controls { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .controls { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.control label { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.control output { display: inline-block; width: 8ch; text-align: right; font-size: 13px; font-weight: 400; color: var(--diagram-muted); }
+.control input[type="range"] { display: block; width: 100%; margin: 2px 0 0; accent-color: var(--diagram-accent); min-height: 24px; }
+.control input[type="range"]:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 10px; }
+button { border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+button[aria-pressed="true"] { background: var(--diagram-tint); border-color: var(--diagram-accent-text); }
+
+/* Numbers sit in fixed-width boxes so a changing value never moves its neighbors. */
+.control output, .pose td, .matrix span { font-family: var(--diagram-mono); font-variant-numeric: tabular-nums; white-space: pre; }
+
+/* Pose readouts */
+.poses { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.pose { border: 1px solid var(--diagram-border); border-radius: 8px; padding: 8px 12px; background: var(--diagram-bg); min-width: 0; }
+.pose h2 { font-size: 15px; margin: 0 0 4px; line-height: 1.35; }
+.pose table { border-collapse: collapse; font-size: 13px; }
+.pose th { text-align: left; font-weight: 400; color: var(--diagram-muted); padding: 1px 10px 1px 0; white-space: nowrap; }
+.pose thead th { font-size: 12px; text-align: right; padding: 0; }
+.pose thead th:first-child { text-align: left; }
+.pose td { text-align: right; padding: 0 0 4px 0; }
+.pose td + td { padding-left: 16px; }
+.pose td i { font-style: normal; color: var(--diagram-muted); margin-right: 0.6ch; }
+.pose td b { font-weight: 400; display: inline-block; width: 6.5ch; text-align: right; }
+.pose tr.lab th { padding-top: 2px; }
+@media (max-width: 520px) { .pose { padding: 8px 8px; } .pose td + td { padding-left: 8px; } .pose td b { width: 6ch; } .pose td i { margin-right: 0.4ch; } }
+.pose .unit { color: var(--diagram-muted); font-size: 12px; }
+.pose.fixed { border-color: var(--diagram-accent); box-shadow: inset 4px 0 var(--diagram-accent); }
+.badge { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 10px; margin-left: 4px; vertical-align: 1px; background: var(--diagram-tint); color: var(--diagram-accent-text); border: 1px solid var(--diagram-accent); white-space: nowrap; }
+.badge.changing { background: var(--diagram-surface); color: var(--diagram-muted); border-color: var(--diagram-border); }
+.pose td.flash { animation: flash .6s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--axis-z) 25%, transparent); } to { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .pose td.flash { animation: none; } }
+.note { font-size: 12px; color: var(--diagram-muted); margin: 6px 0 0; line-height: 1.45; }
+
+/* Transform chain */
+details { margin-top: 10px; border-top: 1px solid var(--diagram-border); padding-top: 6px; }
+summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 4px 0; }
+details p { font-size: 14px; line-height: 1.55; margin: 8px 0; max-width: 900px; }
+.chain { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 10px 0; }
+.chain .op { font-size: 20px; color: var(--diagram-muted); }
+.matrix span { display: inline-block; width: 6ch; text-align: right; }
+.matrix { display: inline-grid; grid-template-columns: repeat(4, auto); gap: 2px 6px; padding: 4px 8px; border-left: 2px solid var(--diagram-line); border-right: 2px solid var(--diagram-line); border-radius: 4px; font-size: 12.5px; }
+.matrix span.t { color: var(--diagram-accent-text); font-weight: 600; }
+.mat-block { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mat-block .name { font-size: 13px; font-weight: 600; }
+.mat-block.result .matrix { border-color: var(--diagram-accent); background: var(--diagram-tint); }
+.sr-only { position: absolute; top: 0; left: 0; margin: 0; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.min.js",
+  "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="view" id="view" tabindex="0" role="group" aria-roledescription="3D view" aria-labelledby="scene-title" aria-describedby="scene-desc">
+  <p id="scene-title" class="sr-only">A camera mounted on a robot arm, with four coordinate frames, in 3D</p>
+  <p id="scene-desc" class="sr-only">A wheeled robot stands on a floor grid. Its arm sits on a turntable, the pan joint, that turns about the vertical z-axis so the arm can swing out of the side-view plane, and has three pitch joints: shoulder, elbow and wrist. A camera is mounted on top of the arm's end effector, rotated so that it looks down across the gripper, along the end effector's negative z-axis, and is rolled a quarter turn. Axis triads mark the world frame on the floor, the robot base frame, the end-effector frame and the camera frame. In each triad the red arrow is the x-axis, the green arrow is the y-axis and the blue arrow is the z-axis, which points up in the world frame. Distances are in meters. Drag to rotate the view. With the view focused, arrow keys rotate it and plus and minus zoom. The sliders below move the robot, including the pan joint.</p>
+  <canvas id="canvas" role="img" aria-labelledby="scene-title" aria-describedby="scene-desc"></canvas>
+  <div class="labels" id="labels" aria-hidden="true">
+    <span class="flabel" id="lbl-world">World<span class="wf"> frame</span></span>
+    <span class="flabel" id="lbl-base">Base<span class="wf"> frame</span></span>
+    <span class="flabel" id="lbl-ee">End effector<span class="wf"> frame</span></span>
+    <span class="flabel camera" id="lbl-cam">Camera<span class="wf"> frame</span></span>
+    <span class="flabel axis ax-x" id="lbl-wx">x</span>
+    <span class="flabel axis ax-y" id="lbl-wy">y</span>
+    <span class="flabel axis ax-z" id="lbl-wz">z</span>
+  </div>
+  <div class="view-tools"><button id="reset-view" type="button">Reset view</button></div>
+  <p class="view-hint" aria-hidden="true">Drag to rotate · Ctrl + scroll or pinch to zoom · Right-drag to pan</p>
+</div>
+<p class="key"><span><b class="x">Red</b> = x-axis</span><span><b class="y">Green</b> = y-axis</span><span><b class="z">Blue</b> = z-axis (up in the world frame)</span><span>Grid squares: 0.25 m</span><span>Units: meters</span></p>
+<p class="note mount-note">We mounted the camera rotated, which is fine: a frame takes whatever orientation suits the part.</p>
+
+<div class="controls">
+  <div class="control"><label for="base-x">Robot base along floor (x) <output id="base-x-out" for="base-x"></output></label>
+    <input id="base-x" type="range" min="0.4" max="1.0" step="0.01" value="0.6"></div>
+  <div class="control"><label for="yaw">Robot base turn (yaw) <output id="yaw-out" for="yaw"></output></label>
+    <input id="yaw" type="range" min="-90" max="90" step="1" value="0"></div>
+  <div class="control"><label for="pan">Arm base turn (pan) <output id="pan-out" for="pan"></output></label>
+    <input id="pan" type="range" min="-90" max="90" step="1" value="0"></div>
+  <div class="control"><label for="q1">Shoulder joint <output id="q1-out" for="q1"></output></label>
+    <input id="q1" type="range" min="35" max="135" step="1" value="65"></div>
+  <div class="control"><label for="q2">Elbow joint <output id="q2-out" for="q2"></output></label>
+    <input id="q2" type="range" min="-125" max="-30" step="1" value="-80"></div>
+  <div class="control"><label for="q3">Wrist joint <output id="q3-out" for="q3"></output></label>
+    <input id="q3" type="range" min="-75" max="75" step="1" value="-30"></div>
+</div>
+<div class="buttons">
+  <button id="drive" type="button" aria-pressed="false">Drive the base back and forth</button>
+  <button id="reset" type="button">Reset</button>
+</div>
+
+<div class="poses">
+  <section class="pose fixed" aria-labelledby="pose-ee-h">
+    <h2 id="pose-ee-h">Camera pose in end-effector frame <span class="badge">Unchanged</span></h2>
+    <table id="tbl-ee"></table>
+  </section>
+  <section class="pose" aria-labelledby="pose-w-h">
+    <h2 id="pose-w-h">Camera pose in world frame <span class="badge changing">Changes</span></h2>
+    <table id="tbl-w"></table>
+  </section>
+</div>
+<p class="note">Roll, pitch and yaw are rotations about x, y and z (applied yaw, then pitch, then roll). Angles follow the right-hand rule, so a positive pitch tips the x-axis down toward the floor. This camera is mounted differently from the one on the 2D side-view page, so its numbers differ from that page.</p>
+
+<details id="chain-details">
+  <summary>Show the coordinate transformation</summary>
+  <p>Each nested frame is a <strong>rigid-body transform</strong>: a translation plus a rotation. Multiplying them converts the camera's pose from the end-effector frame to the world frame. This is a <strong>coordinate transformation</strong>.</p>
+  <p>Each transform is a 4×4 matrix. The rotation fills the top-left 3×3 block, and the translation, in meters, fills the right column (highlighted). The same transform can also be written as a position and a quaternion, as in the readouts above.</p>
+  <p>The pan joint turns about the base's z-axis, so <strong>T<sub>base→pan</sub></strong> is a pure rotation about z with no translation. The camera mount is rotated about more than one axis, so the rotation block of <strong>T<sub>ee→camera</sub></strong> has no single axis to read off.</p>
+  <div class="chain" id="chain">
+    <div class="mat-block result"><span class="name">T<sub>world→camera</sub></span><div class="matrix" id="m-wc"></div></div>
+    <span class="op">=</span>
+    <div class="mat-block"><span class="name">T<sub>world→base</sub></span><div class="matrix" id="m-wb"></div></div>
+    <span class="op">·</span>
+    <div class="mat-block"><span class="name">T<sub>base→pan</sub></span><div class="matrix" id="m-bp"></div></div>
+    <span class="op">·</span>
+    <div class="mat-block"><span class="name">T<sub>pan→ee</sub></span><div class="matrix" id="m-pe"></div></div>
+    <span class="op">·</span>
+    <div class="mat-block"><span class="name">T<sub>ee→camera</sub></span><div class="matrix" id="m-ec"></div></div>
+  </div>
+</details>
+<p id="status" class="sr-only" role="status" aria-live="polite"></p>
+<noscript><p class="no-webgl">This interactive needs JavaScript and WebGL.</p></noscript>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const root = document.getElementById('interactive-learning-diagram');
+const $ = id => document.getElementById(id);
+const view = $('view'), canvas = $('canvas');
+
+// Same base and link lengths as the 2D draft (poses-frames.html). Meters, degrees.
+const L1 = 0.5, L2 = 0.4, L3 = 0.12, SHOULDER_Z = 0.2, BASE_Z = 0.1;
+// Camera mount on the end effector, on top of the gripper. Its frame is rotated relative to the ee:
+// pitch 40 tips the camera's x-axis from the ee's +x down to mostly the ee's -z, then roll 90 turns
+// the camera about its own x-axis, so its y and z axes swap places against the ee's. Roll, pitch and
+// yaw apply yaw first (Euler order ZYX), as in the readouts.
+const CAM = { pos: [0.02, 0, 0.07], roll: 90, pitch: 40, yaw: 0 };
+const DEFAULTS = { bx: 0.6, yaw: 0, pan: 0, q1: 65, q2: -80, q3: -30 };
+const LIMITS = { bx: [0.4, 1.0], yaw: [-90, 90], pan: [-90, 90], q1: [35, 135], q2: [-125, -30], q3: [-75, 75] };
+const SLIDER = { bx: 'base-x', yaw: 'yaw', pan: 'pan', q1: 'q1', q2: 'q2', q3: 'q3' };
+const state = { ...DEFAULTS };
+const clamp = (v, [lo, hi]) => Math.max(lo, Math.min(hi, v));
+const rad = THREE.MathUtils.degToRad, deg = THREE.MathUtils.radToDeg;
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ---------------------------------------------------------------------------
+// Theme colors, read from the CSS tokens so the 3D view matches light and dark.
+const probe = document.createElement('canvas').getContext('2d');
+const css = name => {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  probe.fillStyle = '#000'; probe.fillStyle = raw || '#000';
+  return new THREE.Color(probe.fillStyle);
+};
+
+// ---------------------------------------------------------------------------
+// Scene. Z is up and one unit is one meter, as in the lesson.
+THREE.Object3D.DEFAULT_UP.set(0, 0, 1);
+const scene = new THREE.Scene();               // the scene root is the world frame
+const mats = {
+  body: new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0.05 }),
+  joint: new THREE.MeshStandardMaterial({ roughness: 0.6 }),
+  wheel: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+  cam: new THREE.MeshStandardMaterial({ roughness: 0.5 }),
+  lens: new THREE.MeshStandardMaterial({ roughness: 0.3 }),
+  cone: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }),
+  coneEdge: new THREE.LineBasicMaterial({ transparent: true, opacity: 0.7 }),
+  x: new THREE.MeshBasicMaterial({ depthTest: false }),
+  y: new THREE.MeshBasicMaterial({ depthTest: false }),
+  z: new THREE.MeshBasicMaterial({ depthTest: false }),
+  dot: new THREE.MeshBasicMaterial({ depthTest: false }),
+};
+const hemi = new THREE.HemisphereLight(0xffffff, 0x777777, 1.6);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-1.5, -2.5, 4);
+scene.add(hemi, sun);
+
+const box = (sx, sy, sz, cx, cy, cz, mat = mats.body) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+  m.position.set(cx, cy, cz);
+  return m;
+};
+const cylY = (r, len, mat = mats.joint) => {      // a cylinder whose axis is the local y-axis (joint axle)
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 28), mat);
+  return m;
+};
+
+// An RGB axis triad: x red, y green, z blue. Drawn on top of the robot so it stays visible.
+function triad(len = 0.16) {
+  const g = new THREE.Group();
+  const shaft = 0.006 * len / 0.16 + 0.002, head = len * 0.2;
+  for (const [axis, mat] of [['x', mats.x], ['y', mats.y], ['z', mats.z]]) {
+    const a = new THREE.Group();
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(shaft, shaft, len - head, 10), mat);
+    s.position.y = (len - head) / 2;
+    const c = new THREE.Mesh(new THREE.ConeGeometry(head * 0.36, head, 14), mat);
+    c.position.y = len - head / 2;
+    a.add(s, c);                                  // built along +y, then turned onto its axis
+    if (axis === 'x') a.rotation.z = -Math.PI / 2;
+    if (axis === 'z') a.rotation.x = Math.PI / 2;
+    g.add(a);
+  }
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(shaft * 2.2, 14, 10), mats.dot));
+  g.traverse(o => { o.renderOrder = 10; });
+  return g;
+}
+
+// The frame chain as nested groups: world -> base -> pan -> shoulder -> elbow -> wrist -> ee -> camera.
+// Each group's local transform is one rigid-body transform. The pan joint turns about the base's
+// vertical z-axis (a rotation of +pan), which swings the arm out of the x-z plane. Shoulder, elbow
+// and wrist are pitch joints about the local y-axis: a joint angle q turns the link up, which is a
+// rotation of -q about y. The camera mount is a fixed, rotated transform.
+const base = new THREE.Group(), pan = new THREE.Group();
+const shoulder = new THREE.Group(), elbow = new THREE.Group(), wrist = new THREE.Group();
+const ee = new THREE.Group(), cam = new THREE.Group();
+scene.add(base); base.add(pan); pan.add(shoulder); shoulder.add(elbow); elbow.add(wrist); wrist.add(ee); ee.add(cam);
+shoulder.position.set(0, 0, SHOULDER_Z);
+elbow.position.set(L1, 0, 0);
+wrist.position.set(L2, 0, 0);
+ee.position.set(L3, 0, 0);
+cam.position.set(...CAM.pos);
+cam.rotation.set(rad(CAM.roll), rad(CAM.pitch), rad(CAM.yaw), 'ZYX');   // rotated about y and x, not a pure pitch
+
+// Robot art (meters). The base frame sits at wheel-axle height, 0.1 m above the floor.
+base.add(box(0.44, 0.30, 0.14, 0, 0, 0.02));
+for (const x of [-0.14, 0.14]) for (const y of [-0.17, 0.17]) {
+  const w = cylY(0.05, 0.04, mats.wheel); w.position.set(x, y, -0.05); base.add(w);
+}
+{ // turntable (pan joint): a disc with a fin and the arm's column, all turning with the pan frame
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.02, 32), mats.joint);
+  disc.rotation.x = Math.PI / 2; disc.position.z = 0.1; pan.add(disc);   // axis along z
+  pan.add(box(0.05, 0.03, 0.03, 0.075, 0, 0.115, mats.joint));
+  pan.add(box(0.10, 0.10, 0.09, 0, 0, 0.155));
+}
+const j1 = cylY(0.045, 0.11); shoulder.add(j1);
+shoulder.add(box(0.56, 0.06, 0.06, 0.25, 0, 0));
+const j2 = cylY(0.04, 0.09); elbow.add(j2);
+elbow.add(box(0.46, 0.05, 0.05, 0.2, 0, 0));
+const j3 = cylY(0.034, 0.075); wrist.add(j3);
+wrist.add(box(0.14, 0.04, 0.04, 0.05, 0, 0));
+ee.add(box(0.025, 0.08, 0.09, 0.0025, 0, 0));                      // gripper palm
+ee.add(box(0.06, 0.016, 0.016, 0.045, 0, 0.033));                  // fingers
+ee.add(box(0.06, 0.016, 0.016, 0.045, 0, -0.033));
+ee.add(box(0.012, 0.03, 0.025, 0.018, 0, 0.0575));                 // camera bracket
+cam.add(box(0.07, 0.06, 0.044, 0, 0, 0, mats.cam));                 // camera body
+const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.02, 20), mats.lens);
+lens.rotation.z = -Math.PI / 2; lens.position.x = 0.045; cam.add(lens);
+{ // view frustum along the camera's +x
+  const n = 0.05, f = 0.42, h = 0.13, v = 0.1, nh = 0.012;
+  const P = [[n, nh, nh], [n, -nh, nh], [n, -nh, -nh], [n, nh, -nh], [f, h, v], [f, -h, v], [f, -h, -v], [f, h, -v]];
+  const tri = [0,1,5, 0,5,4, 1,2,6, 1,6,5, 2,3,7, 2,7,6, 3,0,4, 3,4,7];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(tri.flatMap(i => P[i]), 3));
+  const cone = new THREE.Mesh(g, mats.cone); cone.renderOrder = 5; cam.add(cone);
+  const e = [4,5, 5,6, 6,7, 7,4, 0,4, 1,5, 2,6, 3,7];
+  const eg = new THREE.BufferGeometry();
+  eg.setAttribute('position', new THREE.Float32BufferAttribute(e.flatMap(i => P[i]), 3));
+  cam.add(new THREE.LineSegments(eg, mats.coneEdge));
+}
+
+// Triads: world (a bit larger), base, end effector, camera.
+const triWorld = triad(0.21); scene.add(triWorld);
+base.add(triad()); ee.add(triad()); cam.add(triad());   // the pan frame has no triad: it shares the base origin
+
+// Floor: a 0.25 m grid in the x-y plane (z = 0).
+let grid = null;
+function buildGrid(major, minor) {
+  if (grid) { scene.remove(grid); grid.geometry.dispose(); grid.material.dispose(); }
+  grid = new THREE.GridHelper(3, 12, major, minor);
+  grid.rotation.x = Math.PI / 2;               // GridHelper lies in x-z; turn it into the x-y floor
+  grid.position.set(1, 0, 0);
+  grid.material.transparent = true; grid.material.opacity = 0.55;
+  scene.add(grid);
+}
+
+// ---------------------------------------------------------------------------
+// Renderer, view camera and orbit controls.
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+} catch (err) {
+  view.insertAdjacentHTML('afterbegin', '<p class="no-webgl">This 3D view needs WebGL, which is not available in this browser. The sliders and readouts below still work.</p>');
+  canvas.hidden = true;
+}
+const viewCam = new THREE.PerspectiveCamera(35, 1.6, 0.05, 50);
+viewCam.up.set(0, 0, 1);
+const controls = renderer ? new OrbitControls(viewCam, canvas) : null;
+const TARGET = new THREE.Vector3(0.95, 0.1, 0.55);   // middle of the arm's reach (z 0 to about 1.45 m)
+const VIEW_DIR = new THREE.Vector3(-0.42, -1, 0.42).normalize();  // from front-left and a little above
+function homeView() {
+  // Fit about 2.5 m of floor across the width, whatever the aspect ratio.
+  const vf = rad(viewCam.fov), hf = 2 * Math.atan(Math.tan(vf / 2) * viewCam.aspect);
+  const d = Math.max(1.3 / Math.tan(hf / 2), 0.95 / Math.tan(vf / 2));
+  viewCam.position.copy(TARGET).addScaledVector(VIEW_DIR, d);
+  viewCam.lookAt(TARGET);
+  if (controls) { controls.target.copy(TARGET); controls.update(); }
+}
+if (controls) {
+  controls.enableDamping = false;
+  controls.minDistance = 0.6; controls.maxDistance = 8;
+  controls.maxPolarAngle = rad(175);
+  controls.addEventListener('change', requestRender);
+  // Plain wheel scrolls the page; Ctrl/Cmd + wheel (or a trackpad pinch) zooms.
+  view.addEventListener('wheel', e => { controls.enableZoom = e.ctrlKey || e.metaKey; }, { capture: true, passive: true });
+  view.addEventListener('pointerdown', () => { controls.enableZoom = true; }, { capture: true });
+}
+
+// Arrow keys rotate the view; + and - zoom. (Sliders handle the robot.)
+const sph = new THREE.Spherical();
+view.addEventListener('keydown', e => {
+  if (!controls || e.target !== view) return;
+  const off = viewCam.position.clone().sub(controls.target);
+  sph.setFromVector3(new THREE.Vector3(off.x, off.z, -off.y));   // Spherical is y-up; swap into it
+  const step = rad(e.shiftKey ? 15 : 5);
+  if (e.key === 'ArrowLeft') sph.theta -= step;
+  else if (e.key === 'ArrowRight') sph.theta += step;
+  else if (e.key === 'ArrowUp') sph.phi = Math.max(0.05, sph.phi - step);
+  else if (e.key === 'ArrowDown') sph.phi = Math.min(rad(175), sph.phi + step);
+  else if (e.key === '+' || e.key === '=') sph.radius = Math.max(controls.minDistance, sph.radius / 1.1);
+  else if (e.key === '-' || e.key === '_') sph.radius = Math.min(controls.maxDistance, sph.radius * 1.1);
+  else if (e.key === 'Home') { homeView(); requestRender(); e.preventDefault(); return; }
+  else return;
+  e.preventDefault();
+  const v = new THREE.Vector3().setFromSpherical(sph);
+  viewCam.position.copy(controls.target).add(new THREE.Vector3(v.x, -v.z, v.y));
+  controls.update();
+});
+$('reset-view').addEventListener('click', () => { homeView(); requestRender(); });
+
+// ---------------------------------------------------------------------------
+// HTML labels pinned to frame origins.
+const LABELS = [
+  ['lbl-world', () => new THREE.Vector3(0, 0, 0), [-10, -12], 'end'],
+  ['lbl-base', () => base.localToWorld(new THREE.Vector3(0, 0, 0.26)), [10, -6], 'start'],
+  ['lbl-ee', () => ee.localToWorld(new THREE.Vector3(0, 0, 0)), [12, 24], 'start'],
+  ['lbl-cam', () => cam.localToWorld(new THREE.Vector3(0, 0, 0)), [16, -26], 'start'],
+  ['lbl-wx', () => new THREE.Vector3(0.25, 0, 0), [0, 0], 'mid'],
+  ['lbl-wy', () => new THREE.Vector3(0, 0.25, 0), [0, 0], 'mid'],
+  ['lbl-wz', () => new THREE.Vector3(0, 0, 0.25), [0, 0], 'mid'],
+];
+const scaleLabels = [0.5, 1, 1.5, 2].map(m => {
+  const el = document.createElement('span');
+  el.className = 'flabel scale'; el.textContent = `${m.toFixed(1)} m`;
+  $('labels').append(el);
+  return [el, new THREE.Vector3(m, -1.5, 0)];
+});
+function placeLabels(w, h) {
+  const put = (el, p, [dx, dy], anchor) => {
+    const s = p.clone().project(viewCam);
+    if (s.z > 1 || s.z < -1) { el.hidden = true; return; }
+    el.hidden = false;
+    const x = (s.x + 1) / 2 * w + dx, y = (1 - s.y) / 2 * h + dy;
+    const shift = anchor === 'end' ? '-100%' : anchor === 'mid' ? '-50%' : '0';
+    el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(${shift}, -50%)`;
+  };
+  for (const [id, at, off, anchor] of LABELS) put($(id), at(), off, anchor);
+  for (const [el, p] of scaleLabels) put(el, p, [0, 12], 'mid');
+}
+
+// ---------------------------------------------------------------------------
+// Rendering on demand (no render loop while nothing moves).
+let renderQueued = false;
+function requestRender() {
+  if (renderQueued || !renderer) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; render(); });
+}
+function render() {
+  const w = view.clientWidth, h = view.clientHeight;
+  placeLabels(w, h);
+  renderer.render(scene, viewCam);
+}
+let sized = false;
+new ResizeObserver(() => {
+  if (!renderer) return;
+  const w = view.clientWidth, h = view.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  viewCam.aspect = w / h; viewCam.updateProjectionMatrix();
+  if (!sized) { sized = true; homeView(); }
+  render();
+}).observe(view);
+
+function applyTheme() {
+  const bg = css('--diagram-bg'), surface = css('--diagram-surface'), line = css('--diagram-line');
+  const text = css('--diagram-text'), accent = css('--diagram-accent');
+  const dark = document.documentElement.dataset.theme === 'dark';
+  if (renderer) renderer.setClearColor(bg, 1);
+  mats.body.color.copy(dark ? new THREE.Color(0x5a5f66) : new THREE.Color(0xd9dde2));
+  mats.joint.color.copy(dark ? new THREE.Color(0x9aa0a8) : new THREE.Color(0x7c838c));
+  mats.wheel.color.copy(dark ? new THREE.Color(0x26282c) : new THREE.Color(0x3a3d42));
+  mats.cam.color.copy(accent).lerp(dark ? new THREE.Color(0x000000) : new THREE.Color(0x203000), dark ? 0.35 : 0.15);
+  mats.lens.color.set(0x111111);
+  mats.cone.color.copy(accent); mats.coneEdge.color.copy(accent);
+  mats.x.color.copy(css('--axis-x')); mats.y.color.copy(css('--axis-y')); mats.z.color.copy(css('--axis-z'));
+  mats.dot.color.copy(text);
+  hemi.groundColor.copy(dark ? new THREE.Color(0x222222) : new THREE.Color(0x888888));
+  hemi.intensity = dark ? 1.3 : 1.7;
+  buildGrid(line, line.clone().lerp(bg, 0.55));
+  void surface;
+  requestRender();
+}
+
+// ---------------------------------------------------------------------------
+// Readouts and the transform chain.
+const fmt = (v, d) => (Math.abs(v) < 0.5 * 10 ** -d ? 0 : v).toFixed(d).replace('-', '−');
+function poseOf(M) {
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+  M.decompose(p, q, s);
+  if (q.w < 0) q.set(-q.x, -q.y, -q.z, -q.w);   // q and -q are the same rotation; show w >= 0
+  const e = new THREE.Euler().setFromQuaternion(q, 'ZYX');   // yaw about z, then pitch about y, then roll about x
+  return { p, q, roll: deg(e.x), pitch: deg(e.y), yaw: deg(e.z) };
+}
+const ROWS = [
+  ['Position (m)', P => [['x', fmt(P.p.x, 3)], ['y', fmt(P.p.y, 3)], ['z', fmt(P.p.z, 3)]]],
+  ['Roll, pitch, yaw (°)', P => [['roll', fmt(P.roll, 1)], ['pitch', fmt(P.pitch, 1)], ['yaw', fmt(P.yaw, 1)]]],
+  ['Quaternion (w, x, y, z)', P => [['w', fmt(P.q.w, 3)], ['x', fmt(P.q.x, 3)], ['y', fmt(P.q.y, 3)], ['z', fmt(P.q.z, 3)]]],
+];
+function buildTable(id) {
+  const t = $(id);
+  t.innerHTML = ROWS.map(([label], r) => `<tr class="lab"><th scope="rowgroup" colspan="4">${label}</th></tr><tr>` +
+    [0, 1, 2, 3].map(c => `<td id="${id}-${r}-${c}"></td>`).join('') + '</tr>').join('');
+}
+buildTable('tbl-ee'); buildTable('tbl-w');
+let ready = false;
+function fillTable(id, P, flash) {
+  ROWS.forEach(([, f], r) => {
+    const cells = f(P);
+    for (let c = 0; c < 4; c++) {
+      const el = $(`${id}-${r}-${c}`);
+      const text = cells[c] ? cells[c][0] + cells[c][1] : '';  // matches textContent of the cell below
+      if (el.textContent === text) continue;
+      el.innerHTML = cells[c] ? `<i>${cells[c][0]}</i><b>${cells[c][1]}</b>` : '';
+      if (flash && ready) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    }
+  });
+}
+const matrixHTML = (el, M) => {
+  const e = M.elements;                                 // column-major
+  let html = '';
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    html += `<span${c === 3 && r < 3 ? ' class="t"' : ''}>${fmt(e[c * 4 + r], 3)}</span>`;
+  }
+  el.innerHTML = html;
+};
+
+function update() {
+  const { bx, yaw, pan: panDeg, q1, q2, q3 } = state;
+  $('base-x-out').value = `${fmt(bx, 2)} m`;
+  for (const k of ['yaw', 'pan', 'q1', 'q2', 'q3']) $(`${SLIDER[k]}-out`).value = `${fmt(state[k], 0)}°`;
+  for (const [k, id] of Object.entries(SLIDER)) {
+    const input = $(id);
+    if (document.activeElement !== input) input.value = state[k];
+    input.setAttribute('aria-valuetext', k === 'bx' ? `${bx.toFixed(2)} meters` : `${Math.round(state[k])} degrees`);
+  }
+
+  // Move the nested groups: the scene graph is the transform chain.
+  base.position.set(bx, 0, BASE_Z);
+  base.rotation.set(0, 0, rad(yaw));
+  pan.rotation.set(0, 0, rad(panDeg));
+  shoulder.rotation.set(0, -rad(q1), 0);
+  elbow.rotation.set(0, -rad(q2), 0);
+  wrist.rotation.set(0, -rad(q3), 0);
+  scene.updateMatrixWorld(true);
+
+  // The same chain as 4x4 matrices, read from the groups.
+  const T_world_base = base.matrix.clone();
+  const T_base_pan = pan.matrix.clone();                 // pure rotation about z
+  const T_pan_ee = pan.matrixWorld.clone().invert().multiply(ee.matrixWorld);
+  const T_ee_cam = cam.matrix.clone();
+  const T_world_cam = T_world_base.clone().multiply(T_base_pan).multiply(T_pan_ee).multiply(T_ee_cam);
+
+  const pe = poseOf(T_ee_cam), pw = poseOf(T_world_cam);
+  fillTable('tbl-ee', pe, false);
+  fillTable('tbl-w', pw, true);
+  matrixHTML($('m-wb'), T_world_base);
+  matrixHTML($('m-bp'), T_base_pan);
+  matrixHTML($('m-pe'), T_pan_ee);
+  matrixHTML($('m-ec'), T_ee_cam);
+  matrixHTML($('m-wc'), T_world_cam);
+  ready = true;
+  window.__posesFrames = { state: { ...state }, T_world_base, T_base_pan, T_pan_ee, T_ee_cam, T_world_cam,
+    camMatrixWorld: cam.matrixWorld.clone(), pe, pw };
+  requestRender();
+}
+
+let announceTimer;
+function announce() {
+  clearTimeout(announceTimer);
+  announceTimer = setTimeout(() => {
+    const pw = window.__posesFrames.pw;
+    $('status').textContent = `Camera in world frame: x ${fmt(pw.p.x, 3)}, y ${fmt(pw.p.y, 3)}, z ${fmt(pw.p.z, 3)} meters; ` +
+      `roll ${fmt(pw.roll, 0)}, pitch ${fmt(pw.pitch, 0)}, yaw ${fmt(pw.yaw, 0)} degrees. Camera in end-effector frame unchanged.`;
+  }, 400);
+}
+function setState(key, value) { state[key] = clamp(value, LIMITS[key]); update(); announce(); }
+for (const [key, id] of Object.entries(SLIDER)) {
+  $(id).addEventListener('input', () => { stopDrive(); setState(key, +$(id).value); });
+}
+
+// Drive the base back and forth along the floor. With reduced motion, it steps between
+// three stops instead of gliding.
+let raf = 0, t0 = 0, phase0 = 0, stepTimer = 0, stepIdx = 0;
+const drive = $('drive');
+function glide(t) {
+  if (!t0) { t0 = t; phase0 = Math.asin(clamp((state.bx - 0.7) / 0.3, [-1, 1])); }
+  state.bx = 0.7 + 0.3 * Math.sin(phase0 + (t - t0) / 1400);
+  update();
+  raf = requestAnimationFrame(glide);
+}
+function stopDrive() {
+  cancelAnimationFrame(raf); clearInterval(stepTimer); raf = 0; stepTimer = 0; t0 = 0;
+  drive.setAttribute('aria-pressed', 'false');
+}
+drive.addEventListener('click', () => {
+  if (raf || stepTimer) { stopDrive(); return; }
+  drive.setAttribute('aria-pressed', 'true');
+  if (reduceMotion.matches) {
+    const stops = [0.4, 0.7, 1.0, 0.7];
+    stepTimer = setInterval(() => { stepIdx = (stepIdx + 1) % stops.length; state.bx = stops[stepIdx]; update(); }, 1500);
+  } else {
+    raf = requestAnimationFrame(glide);
+  }
+});
+$('reset').addEventListener('click', () => { stopDrive(); Object.assign(state, DEFAULTS); update(); announce(); });
+
+applyTheme();
+update();
+
+// ---------------------------------------------------------------------------
+// Theme from the parent Sphinx page (same contract as the SVG diagrams).
+const colorPreference = matchMedia('(prefers-color-scheme: dark)');
+let parentTheme = false;
+colorPreference.addEventListener('change', () => {
+  if (!parentTheme) { document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light'; applyTheme(); }
+});
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== window.location.origin ||
+      event.data?.type !== 'interactive-learning-diagram:theme') return;
+  if (!['light', 'dark'].includes(event.data.theme)) return;
+  parentTheme = true;
+  document.documentElement.dataset.theme = event.data.theme;
+  for (const [name, value] of Object.entries(event.data.tokens || {})) {
+    if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+      document.documentElement.style.setProperty(name, value);
+    }
+  }
+  applyTheme();
+});
+
+// Report content height so the page-side bridge can fit the iframe. The frame never scrolls.
+if (window.parent !== window && window.location.origin !== 'null') {
+  let lastHeight = 0;
+  const reportHeight = () => {
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    if (height !== lastHeight) {
+      lastHeight = height;
+      window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+    }
+  };
+  new ResizeObserver(reportHeight).observe(root);
+  window.addEventListener('load', reportHeight);
+  document.fonts?.ready.then(reportHeight);
+  window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+}
+</script>
+</body>
+</html>

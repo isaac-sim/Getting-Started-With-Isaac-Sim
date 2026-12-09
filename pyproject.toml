@@ -1,0 +1,20 @@
+[project]
+name = "learning_path"
+version = "0.1.0"
+description = "PROJECT_DESCRIPTION"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "myst-parser>=4.0.1",
+    "pydata-sphinx-theme>=0.16.0",
+    "sphinx-design>=0.6.1",
+    "sphinx>=8.2.3",
+    "sphinx-copybutton>=0.5.2",
+    "sphinx-llm>=0.4.1",
+    "sphinx-markdown-builder>=0.6.11",
+]
+
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"

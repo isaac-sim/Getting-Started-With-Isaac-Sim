@@ -1,0 +1,43 @@
+/*
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+/* Article tables: long inline code (prim paths, URLs) wraps inside its cell
+   instead of forcing neighboring columns to one-letter widths. The theme's
+   scrollable container handles any remaining overflow. */
+.bd-article table.table {
+    width: 100%;
+    table-layout: auto;
+}
+
+.bd-article table.table th,
+.bd-article table.table td {
+    vertical-align: top;
+    min-width: 8ch;
+    overflow-wrap: break-word;
+}
+
+.bd-article table.table td code,
+.bd-article table.table th code {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Sphinx wraps inline code text in span.pre, which the theme keeps unbreakable. */
+.bd-article table.table code span.pre {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}

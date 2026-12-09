@@ -1,0 +1,36 @@
+{
+ "seed": 1,
+ "ball": "120",
+ "walk_test": true,
+ "camera": false,
+ "action_delay_steps": 4,
+ "friction": 0.02,
+ "sim_s": 30.98,
+ "wall_s": 14.5,
+ "ticks": 1550,
+ "cmd_missed_ticks": 0,
+ "cmd_wait_ms_p50": 0.62,
+ "cmd_wait_ms_p99": 2.33,
+ "images": 0,
+ "det_frames_waited": 0,
+ "det_missed": 0,
+ "det_wait_ms_p50": null,
+ "fell_at": null,
+ "mean_body_vx_after_5s": 0.09308184437632656,
+ "final_yaw": -0.8659770385315839,
+ "ball_to_person_m": 5.66,
+ "delivery_check": null,
+ "start": {
+  "duck": [
+   0.0,
+   0.0
+  ],
+  "yaw": 0.298,
+  "ball": [
+   -3.0,
+   3.0
+  ]
+ },
+ "simready_floor": false,
+ "record_frames": 0
+}

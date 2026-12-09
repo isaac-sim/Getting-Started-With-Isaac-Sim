@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 360" width="900" height="360" font-family="DejaVu Sans, Arial, sans-serif" role="img" aria-labelledby="t d">
+  <title id="t">Hardware-in-the-loop setup for the Microduck</title>
+  <desc id="d">A workstation runs Isaac Sim with the playroom, the duck, the ball and the person, plus the test tools. An NVIDIA Jetson runs the three robot nodes: perception, ball_game and policy_runner. The two machines share one ROS 2 network over Ethernet: the clock, IMU, joint states, head-camera image and TF go to the Jetson, and joint commands come back.</desc>
+  <rect x="0" y="0" width="900" height="360" rx="12" fill="#ffffff"/>
+  <!-- workstation -->
+  <rect x="20" y="40" width="300" height="280" rx="10" fill="#eef3e2" stroke="#76b900" stroke-width="3"/>
+  <text x="170" y="72" text-anchor="middle" font-size="20" font-weight="bold" fill="#1a1a1a">Workstation</text>
+  <rect x="40" y="90" width="260" height="120" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+  <text x="170" y="118" text-anchor="middle" font-size="17" font-weight="bold" fill="#1a1a1a">Isaac Sim</text>
+  <text x="170" y="145" text-anchor="middle" font-size="15" fill="#333">playroom, duck,</text>
+  <text x="170" y="167" text-anchor="middle" font-size="15" fill="#333">ball, person</text>
+  <text x="170" y="192" text-anchor="middle" font-size="13" fill="#555">paced to real time</text>
+  <rect x="40" y="225" width="260" height="80" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="170" y="253" text-anchor="middle" font-size="17" font-weight="bold" fill="#1a1a1a">Test tools</text>
+  <text x="170" y="280" text-anchor="middle" font-size="14" fill="#333">read ground truth</text>
+  <!-- jetson -->
+  <rect x="580" y="40" width="300" height="280" rx="10" fill="#eef3e2" stroke="#76b900" stroke-width="3"/>
+  <text x="730" y="72" text-anchor="middle" font-size="20" font-weight="bold" fill="#1a1a1a">NVIDIA Jetson</text>
+  <rect x="600" y="92" width="260" height="56" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+  <text x="730" y="118" text-anchor="middle" font-size="16" font-family="DejaVu Sans Mono, monospace" fill="#1a1a1a">perception</text>
+  <text x="730" y="138" text-anchor="middle" font-size="12" fill="#555">GPU: detector</text>
+  <rect x="600" y="160" width="260" height="56" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+  <text x="730" y="186" text-anchor="middle" font-size="16" font-family="DejaVu Sans Mono, monospace" fill="#1a1a1a">ball_game</text>
+  <text x="730" y="206" text-anchor="middle" font-size="12" fill="#555">CPU: what to do next</text>
+  <rect x="600" y="228" width="260" height="56" rx="8" fill="#ffffff" stroke="#555" stroke-width="1.5"/>
+  <text x="730" y="254" text-anchor="middle" font-size="16" font-family="DejaVu Sans Mono, monospace" fill="#1a1a1a">policy_runner</text>
+  <text x="730" y="274" text-anchor="middle" font-size="12" fill="#555">CPU: walking policy, 50 Hz</text>
+  <!-- network -->
+  <text x="450" y="105" text-anchor="middle" font-size="15" font-weight="bold" fill="#1a1a1a">One ROS 2 network</text>
+  <text x="450" y="125" text-anchor="middle" font-size="13" fill="#555">Ethernet, same ROS_DOMAIN_ID</text>
+  <line x1="325" y1="165" x2="570" y2="165" stroke="#333" stroke-width="2.5"/>
+  <polygon points="575,165 561,158 561,172" fill="#333"/>
+  <text x="450" y="155" text-anchor="middle" font-size="13" fill="#333">/clock, /imu, /joint_states,</text>
+  <text x="450" y="185" text-anchor="middle" font-size="13" fill="#333">head-camera image, /tf</text>
+  <line x1="575" y1="245" x2="330" y2="245" stroke="#333" stroke-width="2.5"/>
+  <polygon points="325,245 339,238 339,252" fill="#333"/>
+  <text x="450" y="235" text-anchor="middle" font-size="13" fill="#333">/joint_command</text>
+</svg>

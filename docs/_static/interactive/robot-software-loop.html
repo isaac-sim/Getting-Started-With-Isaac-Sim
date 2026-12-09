@@ -1,0 +1,290 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How robot software connects to a simulator</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* Fundamentals 03 overview diagram. Copied from simulator-components.html:
+   same tokens, styles, bridge and interaction. Generic loop, no running example.
+   Use the same theme stylesheet, font faces, and tokens as the Sphinx page.
+   Local fallbacks also make this file usable outside a built course. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1380px; margin: auto; padding: 8px; }
+.instructions { margin: 0 0 16px; color: var(--diagram-muted); font-size: 14px; line-height: 1.5; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.diagram { min-width: 0; }
+.explorer { display: grid; grid-template-columns: minmax(200px, 30%) minmax(0, 1fr); gap: 28px; align-items: start; border-top: 1px solid var(--diagram-border); padding-top: 24px; }
+svg { display: block; width: 100%; height: auto; }
+.hotspot { cursor: pointer; outline: none; }
+.hotspot rect { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot .hit-flow { fill: none; stroke: transparent; stroke-width: 22; }
+.hotspot.is-active rect { fill: var(--diagram-accent); fill-opacity: .14; stroke: var(--diagram-accent-text); }
+.hotspot.is-active .hit-flow { stroke: var(--diagram-accent); stroke-opacity: .4; }
+.hotspot:focus-visible rect, .hotspot:focus-visible .hit-flow { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.terms { min-width: 0; }
+.terms h2 { font-size: 16px; margin: 0 0 10px; font-weight: 700; }
+.terms ol { margin: 0; padding-left: 28px; }
+.terms li { padding-left: 3px; border-bottom: 1px solid var(--diagram-border); }
+.terms li::marker { color: var(--diagram-muted); font-size: 14px; font-weight: 700; }
+.terms li:has([aria-current="true"])::marker { color: var(--diagram-accent-text); }
+.term-choice { display: flex; align-items: center; min-height: 44px; padding: 10px 8px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--diagram-text); text-decoration: none; }
+.term-choice:hover { background: var(--diagram-surface); }
+.term-choice:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.term-choice[aria-current="true"] { color: var(--diagram-accent-text); background: var(--diagram-tint); box-shadow: inset 3px 0 var(--diagram-accent); }
+.explanations { min-width: 0; border-left: 1px solid var(--diagram-border); padding-left: 28px; }
+.definition { padding: 0 0 16px; }
+.definition h2 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; }
+.definition p, #empty-prompt { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+.definition h3 { font-size: 14px; margin: 20px 0 6px; }
+.definition .eyebrow { color: var(--diagram-muted); font-size: 13px; margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 539px) {
+  .layout { gap: 16px; }
+  .explorer { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 16px; }
+  .explanations { border-left: 0; padding-left: 0; border-top: 1px solid var(--diagram-border); padding-top: 20px; }
+}
+@media print {
+  .instructions, .terms, #empty-prompt { display: none; }
+  .explorer { display: block; }
+  .explanations { border: 0; padding: 0; }
+  .definition { display: block !important; break-inside: avoid; }
+}
+/* Show the selected explanation without a term index. */
+.explanations { border-left: 0; padding: 18px 0 0; border-top: 1px solid var(--diagram-border); position: relative; }
+.definition { padding: 0; max-width: 900px; }
+.definition h2 { padding-right: 90px; }
+.definition p { margin-bottom: 10px; }
+.definition h3 { margin-top: 12px; }
+#empty-prompt { margin: 0; color: var(--diagram-muted); }
+#clear-selection { position: absolute; right: 0; top: 16px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+#clear-selection:focus-visible { outline: 2px solid var(--diagram-accent); }
+.hotspot { text-decoration: none; }
+.hotspot .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot.is-active .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); }
+.hotspot:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+/* Linked module/diagram highlighting is independent of the pinned explanation. */
+.hotspot.is-related .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); stroke-width: 3; }
+.diagram-note { font-size: 12px; color: var(--diagram-muted); line-height: 1.5; margin: 10px 0 0; }
+@media print { #clear-selection { display: none; } }
+
+
+.diagram { overflow-x: auto; padding: 3px; }
+/* 600 px fits the 1280 px article column (about 625 px) without a sideways scroll. */
+.diagram svg { min-width: 600px; }
+.diagram-label { fill: var(--diagram-text); font: 600 23px var(--diagram-font); }
+.diagram-small { fill: var(--diagram-muted); font: 18px var(--diagram-font); }
+.diagram-key { fill: var(--diagram-accent-text); font: 600 18px var(--diagram-font); }
+.art { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ink { fill: none; stroke: var(--diagram-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.signal { fill: none; stroke: var(--diagram-accent-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow); }
+.return { stroke-dasharray: 7 5; }
+.purple { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; stroke-width: 2; }
+.orange { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; stroke-width: 2; }
+.stage { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; }
+
+</style>
+<style>
+/* This diagram sizes its iframe to the content: the page script resizes the frame from the
+   height posted below, so the explanation takes space only while it is shown (the shared
+   diagram-layout.css reserves the tallest one instead, so it is not used here). */
+#selection-status { margin: 0; }
+/* The frame is resized to fit, so a scrollbar would only flash while it catches up. */
+:root.is-embedded { overflow-y: hidden; }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="layout">
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 490" role="group" aria-labelledby="diagram-title diagram-desc"><title id="diagram-title">How robot software connects to a simulator</title><desc id="diagram-desc">A loop in four steps. 1: sensor models in the simulator measure the world. The measurement carries a timestamp and leaves the simulator through its software interfaces, at the edge facing the robot software. 2: a behavior decides what to do and passes a goal to 3: a controller, which sends commands back through the software interfaces into the simulator. 4: physics applies the commands and advances the world, which changes the next measurement. Separately, the simulator's ground truth goes to an evaluation without passing through the robot software.</desc><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 9 5 1 9" fill="none" stroke="var(--diagram-line)" stroke-width="1.5"/></marker></defs>
+<!-- Passive artwork: frames, arrows, labels and step numbers. -->
+<rect x="420" y="12" width="470" height="446" rx="16" fill="none" stroke="var(--diagram-line)" stroke-width="2" stroke-dasharray="8 6"/><text x="570" y="44" class="diagram-key">Robot simulator</text>
+<rect class="purple" x="10" y="40" width="250" height="300" rx="12"/><text x="135" y="66" class="diagram-key" text-anchor="middle">Robot software</text>
+<rect class="art" x="30" y="82" width="210" height="70" rx="10"/><text x="135" y="113" class="diagram-label" text-anchor="middle">Controller</text><text x="135" y="138" class="diagram-small" text-anchor="middle" style="font-size:15px">turns goals into commands</text>
+<rect class="art" x="30" y="230" width="210" height="70" rx="10"/><text x="135" y="261" class="diagram-label" text-anchor="middle">Behavior</text><text x="135" y="286" class="diagram-small" text-anchor="middle" style="font-size:15px">decides what to do</text>
+<rect class="art" x="420" y="40" width="120" height="300" rx="10"/><text x="480" y="183" class="diagram-label" text-anchor="middle">Software</text><text x="480" y="207" class="diagram-small" text-anchor="middle">interfaces</text>
+<rect class="art" x="570" y="80" width="300" height="70" rx="10"/><text x="720" y="111" class="diagram-label" text-anchor="middle">Physics</text><text x="720" y="136" class="diagram-small" text-anchor="middle" style="font-size:15px">applies commands, advances the world</text>
+<rect class="art" x="570" y="230" width="300" height="70" rx="10"/><text x="720" y="261" class="diagram-label" text-anchor="middle">Sensor models</text><text x="720" y="286" class="diagram-small" text-anchor="middle" style="font-size:15px">measure the new state</text>
+<rect class="art" x="570" y="372" width="300" height="70" rx="10" stroke-dasharray="7 5"/><text x="720" y="403" class="diagram-label" text-anchor="middle">Ground truth</text><text x="720" y="428" class="diagram-small" text-anchor="middle" style="font-size:15px">exact simulated state</text>
+<rect x="30" y="372" width="210" height="70" rx="10" fill="none" stroke="var(--diagram-line)" stroke-width="2" stroke-dasharray="7 5"/><text x="135" y="403" class="diagram-small" text-anchor="middle" style="fill:var(--diagram-text)">Evaluation</text><text x="135" y="427" class="diagram-small" text-anchor="middle" style="font-size:15px">grades the results</text>
+<path class="flow" d="M240 117H420"/><path class="flow" d="M540 117H570"/><text x="330" y="106" class="diagram-small" text-anchor="middle" style="font-size:14px">commands</text>
+<path class="flow" d="M720 150V230"/><text x="733" y="196" class="diagram-small" style="font-size:14px">new state</text>
+<path class="flow" d="M570 265H540"/><path class="flow" d="M420 265H240"/><text x="248" y="256" class="diagram-small" style="font-size:14px">measurement</text>
+<path class="flow" d="M135 230V152"/><text x="148" y="196" class="diagram-small" style="font-size:14px">goal</text>
+<path class="flow return" d="M570 407H240"/><text x="330" y="398" class="diagram-small" text-anchor="middle" style="font-size:14px">answer key for grading</text>
+<rect x="348" y="250" width="68" height="30" rx="6" fill="var(--diagram-bg)" stroke="var(--diagram-accent-text)" stroke-width="2"/><circle cx="366" cy="265" r="9" fill="none" stroke="var(--diagram-accent-text)" stroke-width="2"/><path d="M366 259V265H371" fill="none" stroke="var(--diagram-accent-text)" stroke-width="2" stroke-linecap="round"/><text x="382" y="270" class="diagram-key" style="font-size:14px">t</text><text x="382" y="300" class="diagram-small" text-anchor="middle" style="font-size:14px">timestamp</text>
+<g class="diagram-key" style="font-size:15px" text-anchor="middle"><circle cx="570" cy="230" r="13" class="stage"/><text x="570" y="235">1</text><circle cx="30" cy="230" r="13" class="stage"/><text x="30" y="235">2</text><circle cx="30" cy="82" r="13" class="stage"/><text x="30" y="87">3</text><circle cx="570" cy="80" r="13" class="stage"/><text x="570" y="85">4</text></g>
+<text x="450" y="478" class="diagram-small" text-anchor="middle" style="font-size:15px">Steps 1 to 4 repeat every update. That cycle is the feedback loop.</text>
+<!-- Hotspots: disjoint hit areas, in loop order. -->
+<a class="hotspot" data-term="sensors" href="#definition-sensors" tabindex="0" role="button" aria-label="Sensor models" aria-controls="definition-sensors" aria-expanded="false"><rect class="hit-area" x="554" y="216" width="320" height="88" rx="12"/></a>
+<a class="hotspot" data-term="timestamp" href="#definition-timestamp" tabindex="0" role="button" aria-label="Timestamp" aria-controls="definition-timestamp" aria-expanded="false"><rect class="hit-area" x="340" y="242" width="84" height="66" rx="10"/></a>
+<a class="hotspot" data-term="interface" href="#definition-interface" tabindex="0" role="button" aria-label="Software interfaces" aria-controls="definition-interface" aria-expanded="false"><rect class="hit-area" x="416" y="36" width="128" height="308" rx="12"/></a>
+<a class="hotspot" data-term="software" href="#definition-software" tabindex="0" role="button" aria-label="Robot software: behavior and controller" aria-controls="definition-software" aria-expanded="false"><rect class="hit-area" x="6" y="36" width="258" height="308" rx="14"/></a>
+<a class="hotspot" data-term="physics" href="#definition-physics" tabindex="0" role="button" aria-label="Physics and the feedback loop" aria-controls="definition-physics" aria-expanded="false"><rect class="hit-area" x="554" y="64" width="320" height="90" rx="12"/></a>
+<a class="hotspot" data-term="truth" href="#definition-truth" tabindex="0" role="button" aria-label="Ground truth" aria-controls="definition-truth" aria-expanded="false"><rect class="hit-area" x="566" y="368" width="308" height="78" rx="12"/></a>
+</svg></div>
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">Close ×</button>
+<article class="definition" id="definition-sensors" data-definition="sensors" aria-labelledby="heading-sensors"><h2 id="heading-sensors">Sensor models</h2><p>A sensor model works out what a sensor would measure in the simulated world. It can include a real sensor's limits, such as range, noise and delay.</p><h3>For example</h3><p>A camera model renders the view from the camera's pose. It can't show an object outside the frame.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html#observations-and-ground-truth" target="_top">Explore observations</a></p></article>
+<article class="definition" id="definition-timestamp" data-definition="timestamp" aria-labelledby="heading-timestamp"><h2 id="heading-timestamp">Timestamp</h2><p>Each measurement carries a time from a clock both sides agree on. The software compares it with the current time to learn how old the measurement is.</p><h3>For example</h3><p>The robot keeps moving after a measurement is taken. An old reading can make an obstacle seem farther away than it is.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html#timing-and-measurements" target="_top">Explore timing and measurements</a></p></article>
+<article class="definition" id="definition-interface" data-definition="interface" aria-labelledby="heading-interface"><h2 id="heading-interface">Software interfaces</h2><p>The simulator exposes these interfaces at its edge so robot software can connect. Measurements leave and commands arrive as API calls or middleware messages. Both sides must agree on what each value means, including its units and frame.</p><h3>For example</h3><p>A bridge publishes simulated camera images as middleware messages. The robot software subscribes to them.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html#communication-interfaces" target="_top">Explore communication interfaces</a></p></article>
+<article class="definition" id="definition-software" data-definition="software" aria-labelledby="heading-software"><h2 id="heading-software">Robot software</h2><p>A behavior uses the measurements to decide what the robot should do. Controllers turn that goal into commands at the level a joint or motor expects.</p><h3>For example</h3><p>A behavior requests a body speed, and a drive controller converts it into a target speed for each wheel. Some controllers run inside the simulator instead.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html#command-levels" target="_top">Explore command levels</a></p></article>
+<article class="definition" id="definition-physics" data-definition="physics" aria-labelledby="heading-physics"><h2 id="heading-physics">Physics and the feedback loop</h2><p>The simulator applies the commands and advances the world. The robot's new state changes what the sensors measure next, which closes the loop.</p><h3>For example</h3><p>When the robot moves, its next measurements change with it. The behavior responds to each new measurement, so it keeps adjusting its commands.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html#the-feedback-loop" target="_top">Explore the feedback loop</a></p></article>
+<article class="definition" id="definition-truth" data-definition="truth" aria-labelledby="heading-truth"><h2 id="heading-truth">Ground truth</h2><p>The simulator knows the exact state of its world, more than the robot's sensors can report. We use it as an answer key to grade the software's results.</p><h3>For example</h3><p>We compare the software's estimate of an object's position with the position the simulator knows. We can also feed ground truth straight to the software to test a component without perception.</p><p><a href="../../robot-simulation-fundamentals/03-connecting-robot-software.html#observations-and-ground-truth" target="_top">Explore ground truth</a></p></article>
+</section>
+</div>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const panel = root.querySelector('.explanations');
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  let selected = '';
+  let preview = '';
+  let hovered = '';
+  let focused = '';
+  root.classList.add('is-enhanced');
+  function render() {
+    const active = selected || preview;
+    definitions.forEach(item => { item.hidden = item.dataset.definition !== active; });
+    panel.hidden = !active;
+    clear.hidden = !active;
+    const source = hovered || focused || selected;
+    const sourceItem = hotspots.find(item => item.dataset.term === source);
+    const sourceModules = (sourceItem?.dataset.modules || '').split(' ').filter(Boolean);
+    hotspots.forEach(item => {
+      const matches = item.dataset.term === active;
+      const linked = item.hasAttribute('data-modules');
+      const related = linked && item.dataset.modules.split(' ').some(module => sourceModules.includes(module));
+      item.classList.toggle('is-active', linked ? item.dataset.term === source : matches);
+      item.classList.toggle('is-related', related);
+      // Only the term whose explanation is displayed is expanded.
+      item.setAttribute('aria-expanded', String(matches));
+    });
+  }
+  function select(term) {
+    selected = term; preview = ''; render();
+    announcement.textContent = definitions.find(item => item.dataset.definition === term).querySelector('h2').textContent + ' selected.';
+  }
+  function reset() { selected = ''; preview = ''; hovered = ''; focused = ''; render(); }
+  hotspots.forEach(item => {
+    item.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hovered = item.dataset.term;
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('pointerleave', () => {
+      if (hovered === item.dataset.term) hovered = '';
+      render();
+    });
+    item.addEventListener('focus', () => {
+      focused = item.dataset.term; hovered = '';
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('blur', () => {
+      if (focused === item.dataset.term) focused = '';
+      render();
+    });
+    item.addEventListener('click', event => { event.preventDefault(); select(item.dataset.term); });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  render();
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    const reportHeight = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    document.documentElement.classList.add('is-embedded');
+    new ResizeObserver(reportHeight).observe(root);
+    document.fonts?.ready.then(reportHeight);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>

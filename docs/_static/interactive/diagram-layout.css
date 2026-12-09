@@ -1,0 +1,63 @@
+/*
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+/* Keep the SVG width stable while the parent iframe catches up with content. */
+:root {
+  scrollbar-gutter: stable;
+}
+
+/* Keep the screen-reader announcement inside the measured content bounds. */
+#selection-status {
+  margin: 0;
+}
+
+/* Reserve the tallest explanation at the current width so selection does not
+   resize the iframe or move the surrounding lesson. */
+.is-enhanced .explanations {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.is-enhanced .definition,
+.is-enhanced #empty-prompt {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin-top: 0;
+}
+
+.is-enhanced .definition[hidden],
+.is-enhanced #empty-prompt[hidden] {
+  display: block;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media print {
+  .is-enhanced .explanations {
+    display: block;
+  }
+
+  .is-enhanced .definition[hidden] {
+    visibility: visible;
+  }
+
+  .is-enhanced #empty-prompt,
+  .is-enhanced #empty-prompt[hidden] {
+    display: none;
+  }
+}

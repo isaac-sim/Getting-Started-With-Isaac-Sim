@@ -1,0 +1,321 @@
+<!doctype html>
+<!--
+   SPDX-FileCopyrightText: Copyright (c) 2025-2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   SPDX-License-Identifier: Apache-2.0
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How robot software connects to a simulator</title>
+<script>
+// Set the initial theme before painting, including when opened by itself.
+(() => {
+  let theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { theme = parent.document.documentElement.dataset.theme || theme; } catch {}
+  document.documentElement.dataset.theme = theme;
+})();
+</script>
+<style>
+/* HIL 04 diagrams. Same tokens, styles, bridge and interaction as robot-software-loop.html.
+   Use the same theme stylesheet, font faces, and tokens as the Sphinx page.
+   Local fallbacks also make this file usable outside a built course. */
+:root {
+  --fallback-bg: #fff; --fallback-text: #1a1a1a; --fallback-muted: #666;
+  --fallback-surface: #f7f7f7; --fallback-primary: #004831;
+  --diagram-bg: var(--pst-color-background, var(--fallback-bg));
+  --diagram-text: var(--pst-color-text-base, var(--fallback-text));
+  --diagram-muted: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-surface: var(--pst-color-surface, var(--fallback-surface));
+  --diagram-line: var(--pst-color-text-muted, var(--fallback-muted));
+  --diagram-accent: var(--nv-color-green, #76b900);
+  --diagram-accent-text: var(--pst-color-primary, var(--fallback-primary));
+  --diagram-border: color-mix(in srgb, var(--diagram-text) 20%, var(--diagram-bg));
+  --diagram-tint: color-mix(in srgb, var(--diagram-accent) 12%, var(--diagram-bg));
+  --diagram-font: var(--pst-font-family-base, NVIDIA, "NVIDIA Sans", Arial, Helvetica, sans-serif);
+  color-scheme: light;
+  font-family: var(--diagram-font);
+  color: var(--diagram-text);
+  background: var(--diagram-bg);
+  overflow-y: auto;
+}
+:root[data-theme="dark"] {
+  --fallback-bg: #111; --fallback-text: #eee; --fallback-muted: #999;
+  --fallback-surface: #1a1a1a; --fallback-primary: #76b900;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1380px; margin: auto; padding: 8px; }
+.instructions { margin: 0 0 16px; color: var(--diagram-muted); font-size: 14px; line-height: 1.5; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.diagram { min-width: 0; }
+.explorer { display: grid; grid-template-columns: minmax(200px, 30%) minmax(0, 1fr); gap: 28px; align-items: start; border-top: 1px solid var(--diagram-border); padding-top: 24px; }
+svg { display: block; width: 100%; height: auto; }
+.hotspot { cursor: pointer; outline: none; }
+.hotspot rect { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot .hit-flow { fill: none; stroke: transparent; stroke-width: 22; }
+.hotspot.is-active rect { fill: var(--diagram-accent); fill-opacity: .14; stroke: var(--diagram-accent-text); }
+.hotspot.is-active .hit-flow { stroke: var(--diagram-accent); stroke-opacity: .4; }
+.hotspot:focus-visible rect, .hotspot:focus-visible .hit-flow { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+.terms { min-width: 0; }
+.terms h2 { font-size: 16px; margin: 0 0 10px; font-weight: 700; }
+.terms ol { margin: 0; padding-left: 28px; }
+.terms li { padding-left: 3px; border-bottom: 1px solid var(--diagram-border); }
+.terms li::marker { color: var(--diagram-muted); font-size: 14px; font-weight: 700; }
+.terms li:has([aria-current="true"])::marker { color: var(--diagram-accent-text); }
+.term-choice { display: flex; align-items: center; min-height: 44px; padding: 10px 8px; font-size: 15px; font-weight: 600; line-height: 1.4; color: var(--diagram-text); text-decoration: none; }
+.term-choice:hover { background: var(--diagram-surface); }
+.term-choice:focus-visible { outline: 2px solid var(--diagram-accent-text); outline-offset: 2px; }
+.term-choice[aria-current="true"] { color: var(--diagram-accent-text); background: var(--diagram-tint); box-shadow: inset 3px 0 var(--diagram-accent); }
+.explanations { min-width: 0; border-left: 1px solid var(--diagram-border); padding-left: 28px; }
+.definition { padding: 0 0 16px; }
+.definition h2 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; }
+.definition p, #empty-prompt { font-size: 15px; line-height: 1.6; margin: 0 0 12px; }
+.definition h3 { font-size: 14px; margin: 20px 0 6px; }
+.definition .eyebrow { color: var(--diagram-muted); font-size: 13px; margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 539px) {
+  .layout { gap: 16px; }
+  .explorer { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-top: 16px; }
+  .explanations { border-left: 0; padding-left: 0; border-top: 1px solid var(--diagram-border); padding-top: 20px; }
+}
+@media print {
+  .instructions, .terms, #empty-prompt { display: none; }
+  .explorer { display: block; }
+  .explanations { border: 0; padding: 0; }
+  .definition { display: block !important; break-inside: avoid; }
+}
+/* Show the selected explanation without a term index. */
+.explanations { border-left: 0; padding: 18px 0 0; border-top: 1px solid var(--diagram-border); position: relative; }
+.definition { padding: 0; max-width: 900px; }
+.definition h2 { padding-right: 90px; }
+.definition p { margin-bottom: 10px; }
+.definition h3 { margin-top: 12px; }
+#empty-prompt { margin: 0; color: var(--diagram-muted); }
+#clear-selection { position: absolute; right: 0; top: 16px; border: 1px solid var(--diagram-border); color: var(--diagram-text); background: var(--diagram-surface); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+#clear-selection:focus-visible { outline: 2px solid var(--diagram-accent); }
+.hotspot { text-decoration: none; }
+.hotspot .hit-area { fill: transparent; stroke: transparent; stroke-width: 3; }
+.hotspot.is-active .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); }
+.hotspot:focus-visible .hit-area { stroke: var(--diagram-accent-text); stroke-dasharray: 5 3; }
+/* Linked module/diagram highlighting is independent of the pinned explanation. */
+.hotspot.is-related .hit-area { fill: var(--diagram-accent); fill-opacity: .10; stroke: var(--diagram-accent-text); stroke-width: 3; }
+.diagram-note { font-size: 12px; color: var(--diagram-muted); line-height: 1.5; margin: 10px 0 0; }
+@media print { #clear-selection { display: none; } }
+
+
+.diagram { overflow-x: auto; padding: 3px; }
+/* 600 px fits the 1280 px article column (about 625 px) without a sideways scroll. */
+.diagram svg { min-width: 600px; }
+.diagram-label { fill: var(--diagram-text); font: 600 23px var(--diagram-font); }
+.diagram-small { fill: var(--diagram-muted); font: 18px var(--diagram-font); }
+.diagram-key { fill: var(--diagram-accent-text); font: 600 18px var(--diagram-font); }
+.art { fill: var(--diagram-surface); stroke: var(--diagram-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ink { fill: none; stroke: var(--diagram-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.signal { fill: none; stroke: var(--diagram-accent-text); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.flow { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow); }
+.return { stroke-dasharray: 7 5; }
+.purple { fill: color-mix(in srgb, #a16cda 13%, var(--diagram-bg)); stroke: #a16cda; stroke-width: 2; }
+.orange { fill: color-mix(in srgb, #e99040 18%, var(--diagram-bg)); stroke: #b06e2e; stroke-width: 2; }
+.stage { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 2; }
+
+
+.mono { font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+.t-h { fill: var(--diagram-text); font: 700 20px var(--diagram-font); }
+.t-n { fill: var(--diagram-text); font: 700 17px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+.t-b { fill: var(--diagram-text); font: 700 15px var(--diagram-font); }
+.t-s { fill: var(--diagram-muted); font: 15px var(--diagram-font); }
+.t-x { fill: var(--diagram-text); font: 15px var(--diagram-font); }
+.t-m { fill: var(--diagram-text); font: 15px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+.t-mb { fill: var(--diagram-text); font: 700 14px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace; }
+.box { fill: var(--diagram-bg); stroke: var(--diagram-line); stroke-width: 2; }
+.dash { stroke-dasharray: 7 5; }
+.zone { fill: none; stroke: var(--diagram-line); stroke-width: 2.5; }
+.jetson { fill: var(--diagram-tint); stroke: var(--diagram-accent-text); stroke-width: 3; }
+.ink2 { fill: none; stroke: var(--diagram-text); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow-ink); }
+.back { fill: none; stroke: var(--diagram-accent-text); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; marker-end: url(#arrow-green); }
+.thin { fill: none; stroke: var(--diagram-line); stroke-width: 2; marker-end: url(#arrow-ink); }
+.brace { fill: none; stroke: var(--diagram-text); stroke-width: 2; }
+.badge { fill: var(--diagram-accent); stroke: var(--diagram-accent-text); stroke-width: 1.5; }
+.t-badge { fill: #111; font: 700 15px var(--diagram-font); }
+.definition code { font-size: .92em; }
+.hotspot.is-active .hit-area, .hotspot.is-related .hit-area { fill-opacity: .16; }
+</style>
+<style>
+/* This diagram sizes its iframe to the content: the page script resizes the frame from the
+   height posted below, so the explanation takes space only while it is shown (the shared
+   diagram-layout.css reserves the tallest one instead, so it is not used here). */
+#selection-status { margin: 0; }
+/* The frame is resized to fit, so a scrollbar would only flash while it catches up. */
+:root.is-embedded { overflow-y: hidden; }
+</style>
+</head>
+<body>
+<main id="interactive-learning-diagram">
+<div class="layout">
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 520" role="group" aria-labelledby="diagram-title diagram-desc"><title id="diagram-title">Which of the duck's nodes run where in HIL</title><desc id="diagram-desc">The workstation runs Isaac Sim and the test tools game_test_runner.py and delivery_check.py, which read ground truth from the simulator. The Jetson runs perception, ball_game and policy_runner in the Isaac ROS container. Isaac Sim sends the head-camera image to perception and /clock, /imu and /joint_states to policy_runner across Ethernet, with /clock and /tf reaching every node. perception sends /ball_estimate and /person_estimate to ball_game, ball_game sends /cmd_vel and /policy_select to policy_runner, and policy_runner sends /joint_command back to Isaac Sim at 50 Hz. Select a part for details.</desc>
+<defs>
+<marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--diagram-text)"/></marker>
+<marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="var(--diagram-accent-text)"/></marker>
+</defs>
+<!-- Passive artwork -->
+<rect class="zone" x="10" y="10" width="260" height="500" rx="12"/><text x="140" y="42" class="t-h" text-anchor="middle">Workstation</text>
+<rect class="box" x="28" y="64" width="224" height="226" rx="10"/><text x="140" y="96" class="t-h" text-anchor="middle" style="font-size:18px">Isaac Sim</text><text x="140" y="122" class="t-x" text-anchor="middle">playroom, duck, ball, person</text><text x="140" y="146" class="t-s" text-anchor="middle">paced to real time</text>
+<rect class="box dash" x="28" y="352" width="224" height="140" rx="10"/><text x="140" y="382" class="t-b" text-anchor="middle">Test tools</text><text x="140" y="424" class="t-m" text-anchor="middle">game_test_runner.py</text><text x="140" y="450" class="t-m" text-anchor="middle">delivery_check.py</text>
+<path class="thin dash" d="M140 350V296"/><text x="152" y="328" class="t-s">read ground truth</text>
+<rect class="jetson" x="630" y="10" width="260" height="500" rx="12"/><text x="760" y="42" class="t-h" text-anchor="middle">NVIDIA Jetson</text><text x="760" y="64" class="t-s" text-anchor="middle">Isaac ROS container</text>
+<rect class="box" x="650" y="84" width="220" height="80" rx="10"/><text x="760" y="114" class="t-n" text-anchor="middle">perception</text><text x="760" y="140" class="t-x" text-anchor="middle">GPU: detector, 10 Hz</text>
+<rect class="box" x="650" y="244" width="220" height="80" rx="10"/><text x="760" y="274" class="t-n" text-anchor="middle">ball_game</text><text x="760" y="300" class="t-x" text-anchor="middle">CPU: what to do next</text>
+<rect class="box" x="650" y="404" width="220" height="80" rx="10"/><text x="760" y="434" class="t-n" text-anchor="middle">policy_runner</text><text x="760" y="460" class="t-x" text-anchor="middle">CPU: walking and kick policies</text>
+<path class="ink2" d="M710 164V240"/><text x="722" y="198" class="t-m" style="font-size:13px">/ball_estimate</text><text x="722" y="218" class="t-m" style="font-size:13px">/person_estimate</text>
+<path class="ink2" d="M710 324V400"/><text x="722" y="358" class="t-m" style="font-size:13px">/cmd_vel</text><text x="722" y="378" class="t-m" style="font-size:13px">/policy_select</text>
+<text x="450" y="38" class="t-b" text-anchor="middle">Ethernet, one ROS 2 network</text><text x="450" y="60" class="t-s" text-anchor="middle">same ROS_DOMAIN_ID</text>
+<path class="ink2" d="M270 122H644"/><text x="450" y="110" class="t-x" text-anchor="middle">head-camera image, 10 Hz</text>
+<path class="ink2" d="M270 196H570V442H644"/><text x="420" y="186" class="t-m" text-anchor="middle">/clock /imu /joint_states</text><text x="420" y="218" class="t-s" text-anchor="middle">(/clock and /tf reach every node)</text>
+<path class="back" d="M650 468H545V278H276"/><text x="410" y="268" class="t-mb" text-anchor="middle">/joint_command, 50 Hz</text>
+<!-- Hotspots: disjoint -->
+<a class="hotspot" data-term="workstation" href="#definition-workstation" tabindex="0" role="button" aria-label="Workstation" aria-controls="definition-workstation" aria-expanded="false"><rect class="hit-area" x="14" y="14" width="252" height="46" rx="10"/></a>
+<a class="hotspot" data-term="isaac" href="#definition-isaac" tabindex="0" role="button" aria-label="Isaac Sim" aria-controls="definition-isaac" aria-expanded="false"><rect class="hit-area" x="24" y="64" width="232" height="236" rx="10"/></a>
+<a class="hotspot" data-term="tools" href="#definition-tools" tabindex="0" role="button" aria-label="Test tools" aria-controls="definition-tools" aria-expanded="false"><rect class="hit-area" x="24" y="336" width="232" height="160" rx="10"/></a>
+<a class="hotspot" data-term="jetson" href="#definition-jetson" tabindex="0" role="button" aria-label="NVIDIA Jetson" aria-controls="definition-jetson" aria-expanded="false"><rect class="hit-area" x="634" y="14" width="252" height="60" rx="10"/></a>
+<a class="hotspot" data-term="perception" href="#definition-perception" tabindex="0" role="button" aria-label="perception node" aria-controls="definition-perception" aria-expanded="false"><rect class="hit-area" x="646" y="80" width="228" height="88" rx="10"/></a>
+<a class="hotspot" data-term="ballgame" href="#definition-ballgame" tabindex="0" role="button" aria-label="ball_game node" aria-controls="definition-ballgame" aria-expanded="false"><rect class="hit-area" x="646" y="240" width="228" height="88" rx="10"/></a>
+<a class="hotspot" data-term="runner" href="#definition-runner" tabindex="0" role="button" aria-label="policy_runner node" aria-controls="definition-runner" aria-expanded="false"><rect class="hit-area" x="646" y="400" width="228" height="88" rx="10"/></a>
+<a class="hotspot" data-term="network" href="#definition-network" tabindex="0" role="button" aria-label="Ethernet, one ROS 2 network" aria-controls="definition-network" aria-expanded="false"><rect class="hit-area" x="330" y="22" width="240" height="46" rx="10"/></a>
+<a class="hotspot" data-term="image" href="#definition-image" tabindex="0" role="button" aria-label="Head-camera image" aria-controls="definition-image" aria-expanded="false"><rect class="hit-area" x="290" y="88" width="340" height="44" rx="10"/></a>
+<a class="hotspot" data-term="sensors" href="#definition-sensors" tabindex="0" role="button" aria-label="Clock, IMU and joint states" aria-controls="definition-sensors" aria-expanded="false"><rect class="hit-area" x="290" y="160" width="270" height="70" rx="10"/></a>
+<a class="hotspot" data-term="command" href="#definition-command" tabindex="0" role="button" aria-label="Joint command, 50 Hz" aria-controls="definition-command" aria-expanded="false"><rect class="hit-area" x="290" y="246" width="245" height="44" rx="10"/></a>
+</svg></div>
+<section class="explanations" aria-label="Selected explanation">
+<button id="clear-selection" type="button" hidden aria-label="Close explanation">Close ×</button>
+<article class="definition" id="definition-workstation" data-definition="workstation" aria-labelledby="heading-workstation"><h2 id="heading-workstation">Workstation</h2><p>The workstation keeps our simulated world and the tools that judge the run.</p></article>
+<article class="definition" id="definition-isaac" data-definition="isaac" aria-labelledby="heading-isaac"><h2 id="heading-isaac">Isaac Sim</h2><p>It runs Isaac Sim (playroom, duck, ball, person), paced to real time.</p><p>Isaac Sim sends the head-camera image to <code>perception</code>. It sends <code>/clock</code>, <code>/imu</code> and <code>/joint_states</code> to <code>policy_runner</code>.</p></article>
+<article class="definition" id="definition-tools" data-definition="tools" aria-labelledby="heading-tools"><h2 id="heading-tools">Test tools</h2><p>It runs the test tools <code>game_test_runner.py</code> and <code>delivery_check.py</code>. Those tools keep reading ground truth from the simulator.</p><p>They stay off the Jetson, so only the robot's own nodes run there.</p></article>
+<article class="definition" id="definition-jetson" data-definition="jetson" aria-labelledby="heading-jetson"><h2 id="heading-jetson">NVIDIA Jetson</h2><p>The robot's own nodes move to the Jetson. They run in the Isaac ROS container.</p></article>
+<article class="definition" id="definition-perception" data-definition="perception" aria-labelledby="heading-perception"><h2 id="heading-perception">perception</h2><p><code>perception</code> runs the detector and the ray cast. The detector runs on the GPU at 10 Hz.</p><p>It sends <code>/ball_estimate</code> and <code>/person_estimate</code> to <code>ball_game</code>.</p></article>
+<article class="definition" id="definition-ballgame" data-definition="ballgame" aria-labelledby="heading-ballgame"><h2 id="heading-ballgame">ball_game</h2><p><code>ball_game</code> decides what to do next. It runs on the CPU.</p><p>It sends <code>/cmd_vel</code> and <code>/policy_select</code> to <code>policy_runner</code>.</p></article>
+<article class="definition" id="definition-runner" data-definition="runner" aria-labelledby="heading-runner"><h2 id="heading-runner">policy_runner</h2><p><code>policy_runner</code> runs the walking and kicking policies at 50 Hz. It runs on the CPU.</p><p>It sends <code>/joint_command</code> back to Isaac Sim at 50 Hz.</p></article>
+<article class="definition" id="definition-network" data-definition="network" aria-labelledby="heading-network"><h2 id="heading-network">Ethernet, one ROS 2 network</h2><p>The workstation and the Jetson share one ROS 2 network over Ethernet. Both use the same <code>ROS_DOMAIN_ID</code>.</p></article>
+<article class="definition" id="definition-image" data-definition="image" aria-labelledby="heading-image"><h2 id="heading-image">Head-camera image, 10 Hz</h2><p>Isaac Sim sends the head-camera image across the network to <code>perception</code> on the Jetson, at 10 Hz.</p></article>
+<article class="definition" id="definition-sensors" data-definition="sensors" aria-labelledby="heading-sensors"><h2 id="heading-sensors">Clock, IMU and joint states</h2><p>Isaac Sim sends <code>/clock</code>, <code>/imu</code> and <code>/joint_states</code> to <code>policy_runner</code>. <code>/clock</code> and <code>/tf</code> reach every node.</p></article>
+<article class="definition" id="definition-command" data-definition="command" aria-labelledby="heading-command"><h2 id="heading-command">Joint command, 50 Hz</h2><p><code>policy_runner</code> sends <code>/joint_command</code> at 50 Hz back across the network to Isaac Sim, which applies it.</p></article>
+</section>
+</div>
+<p id="selection-status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('interactive-learning-diagram');
+  const hotspots = [...root.querySelectorAll('.hotspot')];
+  const definitions = [...root.querySelectorAll('[data-definition]')];
+  const panel = root.querySelector('.explanations');
+  const announcement = document.getElementById('selection-status');
+  const clear = document.getElementById('clear-selection');
+  let selected = '';
+  let preview = '';
+  let hovered = '';
+  let focused = '';
+  root.classList.add('is-enhanced');
+  function render() {
+    const active = selected || preview;
+    definitions.forEach(item => { item.hidden = item.dataset.definition !== active; });
+    panel.hidden = !active;
+    clear.hidden = !active;
+    const source = hovered || focused || selected;
+    const sourceItem = hotspots.find(item => item.dataset.term === source);
+    const sourceModules = (sourceItem?.dataset.modules || '').split(' ').filter(Boolean);
+    hotspots.forEach(item => {
+      const matches = item.dataset.term === active;
+      const linked = item.hasAttribute('data-modules');
+      const related = linked && item.dataset.modules.split(' ').some(module => sourceModules.includes(module));
+      item.classList.toggle('is-active', linked ? item.dataset.term === source : matches);
+      item.classList.toggle('is-related', related);
+      // Only the term whose explanation is displayed is expanded.
+      item.setAttribute('aria-expanded', String(matches));
+    });
+  }
+  function select(term) {
+    selected = term; preview = ''; render();
+    announcement.textContent = definitions.find(item => item.dataset.definition === term).querySelector('h2').textContent + ' selected.';
+  }
+  function reset() { selected = ''; preview = ''; hovered = ''; focused = ''; render(); }
+  hotspots.forEach(item => {
+    item.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return;
+      hovered = item.dataset.term;
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('pointerleave', () => {
+      if (hovered === item.dataset.term) hovered = '';
+      render();
+    });
+    item.addEventListener('focus', () => {
+      focused = item.dataset.term; hovered = '';
+      if (!selected) preview = item.dataset.term;
+      render();
+    });
+    item.addEventListener('blur', () => {
+      if (focused === item.dataset.term) focused = '';
+      render();
+    });
+    item.addEventListener('click', event => { event.preventDefault(); select(item.dataset.term); });
+    item.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(item.dataset.term); }
+    });
+  });
+  clear.addEventListener('click', reset);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  render();
+
+  const colorPreference = window.matchMedia('(prefers-color-scheme: dark)');
+  let parentTheme = false;
+  colorPreference.addEventListener('change', () => {
+    if (!parentTheme) document.documentElement.dataset.theme = colorPreference.matches ? 'dark' : 'light';
+  });
+  window.addEventListener('message', event => {
+    if (event.source !== window.parent || event.origin !== window.location.origin ||
+        event.data?.type !== 'interactive-learning-diagram:theme') return;
+    if (!['light', 'dark'].includes(event.data.theme)) return;
+    parentTheme = true;
+    document.documentElement.dataset.theme = event.data.theme;
+    for (const [name, value] of Object.entries(event.data.tokens || {})) {
+      if ((name.startsWith('--pst-') || name === '--nv-color-green') && typeof value === 'string') {
+        document.documentElement.style.setProperty(name, value);
+      }
+    }
+  });
+
+  // Report content height independently of the iframe's current height.
+  if (window.parent !== window && window.location.origin !== 'null') {
+    let lastHeight = 0;
+    const reportHeight = () => {
+      const height = Math.ceil(root.getBoundingClientRect().height);
+      if (height !== lastHeight) {
+        lastHeight = height;
+        window.parent.postMessage({ type: 'interactive-learning-diagram:resize', height }, window.location.origin);
+      }
+    };
+    document.documentElement.classList.add('is-embedded');
+    new ResizeObserver(reportHeight).observe(root);
+    document.fonts?.ready.then(reportHeight);
+    window.addEventListener('load', reportHeight);
+    window.parent.postMessage({ type: 'interactive-learning-diagram:ready' }, window.location.origin);
+  }
+})();
+</script>
+</body>
+</html>
